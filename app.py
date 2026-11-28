@@ -549,7 +549,7 @@ class AppPickerDialog(QDialog):
 
 class Window(QMainWindow):
     def __init__(self, smoke=False):
-        super().__init__(); self.setWindowTitle('遥控万象 · 遥控你的工作流'); self.resize(1350,850); self.setMinimumSize(1100,760)
+        super().__init__(); self.setWindowTitle('Yaokong-Wanxiang · 遥控你的工作流'); self.resize(1350,850); self.setMinimumSize(1100,760)
         # 只保留最小化 / 关闭；最大化对遥控台没有意义，也容易被误触。
         self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
         self.path=Path(__file__).with_name('config.json')
@@ -575,7 +575,7 @@ class Window(QMainWindow):
         self.voice_test=VoiceTest();self.recording=None; self.cancel_play=threading.Event(); self.playing=False
         shell=QWidget(); self.setCentralWidget(shell);shell_layout=QHBoxLayout(shell);shell_layout.setContentsMargins(0,0,0,0);shell_layout.setSpacing(0)
         sidebar=QFrame();sidebar.setObjectName('sidebar');sidebar.setFixedWidth(78);nav=QVBoxLayout(sidebar);nav.setContentsMargins(8,24,8,20);nav.setSpacing(12)
-        brand=QLabel();brand.setAlignment(Qt.AlignCenter);brand.setFixedHeight(62);brand.setPixmap(make_icon('tray',size=48).pixmap(QSize(48,48)));brand.setToolTip('遥控万象');nav.addWidget(brand)
+        brand=QLabel();brand.setAlignment(Qt.AlignCenter);brand.setFixedHeight(62);brand.setPixmap(make_icon('tray',size=48).pixmap(QSize(48,48)));brand.setToolTip('Yaokong-Wanxiang');nav.addWidget(brand)
         self.tabs=QTabWidget();self.tabs.tabBar().hide();shell_layout.addWidget(sidebar);shell_layout.addWidget(self.tabs,1)
         self.nav_buttons=[]
         for index,label in enumerate(['连接','按键','语音']):
@@ -584,7 +584,7 @@ class Window(QMainWindow):
             button.clicked.connect(lambda checked=False,i=index:self.tabs.setCurrentIndex(i));nav.addWidget(button);self.nav_buttons.append(button)
         nav.addStretch();self.tabs.currentChanged.connect(self.page_changed)
         connect=QWidget();connect_box=QVBoxLayout(connect);connect_box.setContentsMargins(32,24,32,20);connect_box.setSpacing(14)
-        mark=QLabel('遥控万象');mark.setObjectName('brand');connect_box.addWidget(mark)
+        mark=QLabel('Yaokong-Wanxiang');mark.setObjectName('brand');connect_box.addWidget(mark)
         title_row=QHBoxLayout();connect_box.addLayout(title_row)
         device_title=QLabel('连接');device_title.setObjectName('heading');title_row.addWidget(device_title)
         title_row.addStretch()
@@ -665,7 +665,7 @@ class Window(QMainWindow):
         self.profile.currentTextChanged.connect(self.refresh);self.refresh()
         self.setWindowIcon(make_icon('tray',size=256));QApplication.instance().setWindowIcon(make_icon('tray',size=256))
         self.tray=QSystemTrayIcon(make_icon('tray',size=64),self)
-        self.tray.setToolTip('遥控万象 · 点击恢复窗口')
+        self.tray.setToolTip('Yaokong-Wanxiang · 点击恢复窗口')
         traymenu=QMenu()
         open_action=traymenu.addAction(' 打开主界面');open_action.setIcon(make_icon('link','#4A8C96',16));open_action.triggered.connect(self.restore_window)
         traymenu.addSeparator()
@@ -736,7 +736,7 @@ class Window(QMainWindow):
         if editor:editor.showMinimized()
         self.hide()
         try:
-            self.tray.showMessage('遥控万象 · 正在录制',
+            self.tray.showMessage('Yaokong-Wanxiang · 正在录制',
                                   '已最小化到托盘，操作目标应用；按 F8 结束并命名保存。',
                                   QSystemTrayIcon.Information,4000)
         except Exception:pass
@@ -754,7 +754,7 @@ class Window(QMainWindow):
         self.sb_endpoint_icon,self.sb_endpoint_text=add('端点：自动选择','当前语音写入端点')
         self.sb_profile_text=QLabel('档案：全局');self.sb_profile_text.setToolTip('当前按键场景');bar.addPermanentWidget(self.sb_profile_text)
         sep=QFrame();sep.setFrameShape(QFrame.VLine);bar.addPermanentWidget(sep)
-        mark=QLabel(' 遥控万象 ');mark.setObjectName('brand');bar.addPermanentWidget(mark)
+        mark=QLabel(' Daly - 让遥控器不止 Vibe Coding ');mark.setObjectName('brand');bar.addPermanentWidget(mark)
         for dot,state in ((self.sb_key_icon,'off'),(self.sb_voice_icon,'off'),(self.sb_endpoint_icon,'on')):
             dot.setProperty('state',state);dot.setPixmap(make_icon('dot_'+state,size=14).pixmap(QSize(14,14)))
     def _set_status(self,dot,label,text,state):
@@ -1103,7 +1103,7 @@ class Window(QMainWindow):
         d=QWidget(); self.voice_page=d
         scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(d);self.tabs.addTab(scroll,'语音')
         box=QVBoxLayout(d);box.setContentsMargins(32,28,32,28);box.setSpacing(16)
-        brand=QLabel('遥控万象');brand.setObjectName('brand');box.addWidget(brand)
+        brand=QLabel('Yaokong-Wanxiang');brand.setObjectName('brand');box.addWidget(brand)
         heading=QLabel('语音   音频通路与语音键');heading.setObjectName('heading');box.addWidget(heading)
         columns=QHBoxLayout();columns.setSpacing(16);box.addLayout(columns)
         audio_card=QFrame();audio_card.setObjectName('surface');audio=QVBoxLayout(audio_card);audio.setContentsMargins(18,18,18,18);audio.setSpacing(10);columns.addWidget(audio_card,1)

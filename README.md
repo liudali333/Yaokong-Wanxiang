@@ -1,10 +1,20 @@
-# 遥控万象
+# Yaokong-Wanxiang · 遥控万象
 
 **一按，连接你的完整工作流。**
 
 语音遥控器不止能用于语音输入和 Vibe Coding。遥控万象让一只遥控器探索更多电脑操作：单击、双击或长按一个按键，按顺序打开应用、执行快捷键，或回放自己录制的鼠标与键盘操作。
 
 目前是 Windows 桌面实验版，以 Google Chromecast G9N9N 为主要适配对象。设备、系统、蓝牙驱动及应用版本不同，效果可能不同，不保证全部功能已经实机验证。
+
+## 软件界面
+
+![设备与连接](docs/screenshots/device.png)
+
+![按键映射](docs/screenshots/keys.png)
+
+![语音测试](docs/screenshots/voice.png)
+
+截图为演示界面，连接与驱动状态以实际设备为准。
 
 ## 功能
 
