@@ -740,11 +740,11 @@ class Window(QMainWindow):
         if editor:editor.showMinimized()
         self.hide()
         try:
-            self.tray.showMessage('Yaokong-Wanxiang · 正在录制',
-                                  '已最小化到托盘，操作目标应用；按 F8 结束并命名保存。',
+            self.tray.showMessage('Yaokong-Wanxiang · 等待录制',
+                                  '先切换到目标应用，按 F8 开始录制，再按 F8 结束。',
                                   QSystemTrayIcon.Information,4000)
         except Exception:pass
-        self.log.append('已最小化到托盘，正在录制；按 F8 结束并命名保存')
+        self.log.append('已最小化到托盘，按 F8 开始录制，再按 F8 结束')
     def setup_statusbar(self):
         bar=QStatusBar();self.setStatusBar(bar)
         def add(text,tip):
@@ -1321,7 +1321,7 @@ class Window(QMainWindow):
             self._record_add=add_action;self._record_created=created
             self.start_recording()
             # 点「添加录制」后立刻收进托盘，别挡住要录的目标窗口。
-            if self.recording and self.recording!='waiting':
+            if self.recording:
                 self._minimize_for_recording()
         add_rec_btn.clicked.connect(add_recording)
 
@@ -1333,7 +1333,7 @@ class Window(QMainWindow):
         lib_row.addWidget(lib,1)
         lib_add=QPushButton('添加');lib_add.clicked.connect(lambda checked=False:add_action(lib.currentData()));lib_row.addWidget(lib_add)
 
-        hint=QLabel('场景未单独设置时自动继承全局；清空列表即可恢复继承。添加打开应用直接从运行中的应用里选一步完成；点「添加录制」后工具自动最小化到托盘，按 F8 结束并自动恢复窗口；列表里的动作按顺序执行；录制回放结束后继续下一步。')
+        hint=QLabel('场景未单独设置时自动继承全局；清空列表即可恢复继承。添加打开应用直接从运行中的应用里选一步完成；点「添加录制」后工具自动最小化到托盘，按 F8 开始，再按 F8 结束并自动恢复窗口；列表里的动作按顺序执行；录制回放结束后继续下一步。')
         hint.setObjectName('muted');hint.setWordWrap(True);box.addWidget(hint)
         buttons=QHBoxLayout();box.addLayout(buttons)
         cancel=QPushButton('取消');cancel.clicked.connect(d.reject);buttons.addWidget(cancel);buttons.addStretch()
@@ -1363,6 +1363,7 @@ class Window(QMainWindow):
         done.clicked.connect(apply);redraw();d.exec()
         self.editor=None;self._record_add=None;self._record_created=None
         # 没按 F8 就关掉编辑器：丢弃这次没结束的录制，避免之后意外写入绑定。
+        if self.recording=='waiting':self.recording=None;self.record_app_path=None
         if self.recording and self.recording!='waiting':
             try:self.recording.stop()
             except Exception:pass
@@ -1461,19 +1462,21 @@ class Window(QMainWindow):
         key=self.key; gesture=self.gesture; profile=self.profile.currentText()
         self.record_target=(profile,key,gesture)
         self.ensure_record_hotkeys()
-        # 立即开始：不弹确认、不等待 3 秒，按 F8 结束。
-        self.recording=Recorder(); self.recording.start()
-        self.log.append('正在录制，按 F8 结束并保存（请勿输入密码或进行支付）')
+        self.recording='waiting'
+        self.log.append('等待录制：切换到目标应用后按 F8 开始，再按 F8 结束')
     def begin_recording(self):
-        """兼容旧的延迟入口；现在录制在 start_recording 里立即开始。"""
+        """F8 开始录制，之后再次按 F8 结束。"""
         if self.recording=='waiting':
-            self.recording=Recorder(); self.recording.start(); self.log.append('正在录制，按 F8 结束')
+            self.recording=Recorder(); self.recording.start(); self.log.append('正在录制，再按 F8 结束')
+            try:self.tray.showMessage('正在录制','录制已开始，再按 F8 结束。',QSystemTrayIcon.Information,2000)
+            except Exception:pass
     def stop_recording(self):
         if not self.recording: return
-        # F8 结束录制：先把主窗口和编辑器从托盘恢复，命名框才有可见的父窗口。
-        self.restore_window()
-        if self.recording=='waiting': self.recording=None; self.log.append('已取消录制'); return
+        if self.recording=='waiting':self.begin_recording();return
+        # 先停止监听，避免将恢复窗口的操作录入。
+        # 再恢复编辑器以显示命名框。
         rec=self.recording; self.recording=None; events=rec.stop()
+        self.restore_window()
         app_path=getattr(self,'record_app_path',None);self.record_app_path=None
         if not events: self.log.append('没有录到操作'); return
         parent=self.editor or self
@@ -1508,7 +1511,7 @@ class Window(QMainWindow):
             for k in reversed(keys):c.release(k)
         except Exception as e:self.log.append(str(e))
     def guide(self):
-        QMessageBox.information(self,'使用指南','① 在 Windows 蓝牙设置配对 Chromecast Remote；连接页确认注入方法为 SendInput（默认，WinUHid 可选）。\n\n② 在「连接」页装 VB-CABLE、语音页录入和输入法一致的语音键；点“启动服务”后按遥控器麦克风键即可用遥控器麦克风说话。\n\n③ 到按键页点击动作格编辑，一个键可添加多个动作（打开应用 / 系统控制 / 录制鼠标键盘），按遥控器时按顺序立即执行。添加打开应用直接从运行中的应用里选一步完成；点「添加 录制鼠标和键盘」后工具自动最小化到托盘，按 F8 结束、命名保存并自动恢复窗口；回放按 F9 可停止。\n\n按键捕获依赖蓝牙 ETW 设置，失败时运行 fix_capture.py。')
+        QMessageBox.information(self,'使用指南','① 在 Windows 蓝牙设置配对 Chromecast Remote；连接页确认注入方法为 SendInput（默认，WinUHid 可选）。\n\n② 在「连接」页装 VB-CABLE、语音页录入和输入法一致的语音键；点“启动服务”后按遥控器麦克风键即可用遥控器麦克风说话。\n\n③ 到按键页点击动作格编辑，一个键可添加多个动作（打开应用 / 系统控制 / 录制鼠标键盘），按遥控器时按顺序立即执行。添加打开应用直接从运行中的应用里选一步完成；点「添加 录制鼠标和键盘」后工具自动最小化到托盘，按 F8 开始，再按 F8 结束、命名保存并自动恢复窗口；回放按 F9 可停止。\n\n按键捕获依赖蓝牙 ETW 设置，失败时运行 fix_capture.py。')
     def draft(self,contact_value=None,message_value=None):
         d=QDialog(self); d.setWindowTitle('微信联系人与草稿预览'); box=QVBoxLayout(d)
         contact=QComboBox(); contact.setEditable(True); contact.addItems(self.config['contacts']);

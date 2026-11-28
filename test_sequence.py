@@ -154,16 +154,18 @@ class TestRecording(unittest.TestCase):
         self.w.cleanup()
         self.w.close()
 
-    def test_starts_immediately_without_countdown_or_confirmation(self):
+    def test_f8_starts_then_ends_recording(self):
         with patch('app.Recorder', FakeRecorder), patch('app.GlobalHotKeys'), \
-             patch('app.QMessageBox.question') as confirm, \
-             patch('app.QTimer.singleShot') as timer:
+             patch('app.QInputDialog.getText',return_value=('录制',True)), patch('app.save'):
+            FakeRecorder.last=None
             self.w.start_recording()
-            confirm.assert_not_called()
-            timer.assert_not_called()
-        self.assertIs(self.w.recording, FakeRecorder.last)
-        self.assertTrue(FakeRecorder.last.started)
-        self.assertNotEqual(self.w.recording, 'waiting')
+            self.assertEqual(self.w.recording,'waiting')
+            self.assertIsNone(FakeRecorder.last)
+            self.w.dispatch('__stop__','')
+            self.assertIs(self.w.recording,FakeRecorder.last)
+            self.assertTrue(FakeRecorder.last.started)
+            self.w.dispatch('__stop__','')
+            self.assertIsNone(self.w.recording)
 
     def test_stop_appends_to_editor_list_not_binding(self):
         added = []
@@ -374,7 +376,9 @@ class TestAppPickerAndRecordingTray(unittest.TestCase):
                                  self.w.editor.isMinimized() if self.w.editor else None)
             return ('录制A', True)
         def step_f8():
-            with patch('app.QInputDialog.getText', side_effect=on_dialog), patch('app.save'):
+            with patch('app.QInputDialog.getText', side_effect=on_dialog), patch('app.save'), patch('app.Recorder',FakeRecorder):
+                self.w.bridge.event.emit('__stop__', '')
+                self.assertTrue(self.w.isHidden())
                 self.w.bridge.event.emit('__stop__', '')
             QApplication.processEvents()
             seen['after'] = (self.w.isHidden(), self.w.editor is not None,
