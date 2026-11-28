@@ -1,0 +1,1516 @@
+import sys, json, ctypes, subprocess, webbrowser
+from pathlib import Path
+import psutil, threading, uuid, asyncio, logging
+from logging.handlers import RotatingFileHandler
+from recorder import Recorder, replay
+from voice_test import VoiceTest
+from PySide6.QtCore import Qt, QTimer, QObject, Signal, QRectF, QPointF, QEvent, QSize, QByteArray, QFileInfo
+from PySide6.QtGui import QPainter, QColor, QPen, QLinearGradient, QRadialGradient, QFont, QIcon, QPixmap, QPainterPath, QRegion
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QPushButton,QToolButton,QComboBox,QLabel,QTextEdit,QDialog,QSystemTrayIcon,QMenu,QStyle,QMessageBox,QFrame,QInputDialog,QTabWidget,QScrollArea,QFileDialog,QStatusBar,QLineEdit,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QFileIconProvider,QListWidget,QListWidgetItem
+from pynput.keyboard import GlobalHotKeys, Controller, HotKey, Key, Listener
+from core import *
+
+class Bridge(QObject):
+    event=Signal(str,str)
+    native_status=Signal(str)
+    scan_result=Signal(list)
+    setup_status=Signal(str)
+    endpoint_list=Signal(str)
+    pairing_status=Signal(str)
+    battery_status=Signal(str)
+    config_status=Signal(str)
+    key_pressed=Signal(str)
+    voice_pressed=Signal()
+    voice_released=Signal()
+    playback_error=Signal(str)
+    voice_done=Signal()
+
+APP_STYLE = """
+QMainWindow,QDialog {background:#f3f5f9;color:#202b40;}
+QToolButton#windowMinimize {background:#e8edf6;color:#445778;border:0;border-radius:10px;font-size:22px;font-weight:600;}
+QToolButton#windowMinimize:hover {background:#d8e3f5;color:#1c426f;}
+QLabel#battery {color:#dce9ff;font-size:13px;font-weight:700;padding:8px 12px;background:#304561;border-radius:10px;}
+QTabWidget::pane {border:0;background:#f3f5f9;}
+QFrame#sidebar {background:#202b40;border-right:1px solid #141414;}
+QLabel#logo {background:#4e79ad;color:#fff;font-weight:700;font-size:17px;border-radius:9px;min-height:36px;max-width:60px;min-width:58px;font-size:15px;}
+QToolButton#navButton {border:0;border-left:3px solid transparent;background:transparent;min-height:64px;min-width:62px;color:#9ba49d;font-family:'Microsoft YaHei';font-size:11px;padding:7px 0 5px;}
+QToolButton#navButton:hover {color:#fff;background:#2d405b;}
+QToolButton#navButton:checked {background:#304661;color:#fff;font-weight:700;border-left:3px solid #4e79ad;}
+QStatusBar {background:#fff;border-top:1px solid #e3e4df;color:#56605a;font-family:'Microsoft YaHei';font-size:11px;}
+QStatusBar::item {border:0;}
+QFrame#hero {background:#202b40;border-radius:15px;min-height:112px;}
+QLabel#heroTitle {color:#fff;font-size:22px;font-weight:700;}
+QLabel#heroSmall {color:#b9c3bd;}
+QFrame#surface {background:#fff;border:1px solid #e3e4df;border-radius:12px;min-height:70px;}
+QLabel#cardTitle {font-size:15px;font-weight:700;color:#202b40;}
+QLabel#section {color:#78837c;font-size:12px;font-weight:700;letter-spacing:1px;}
+QLabel#brand {font-size:11px;font-weight:700;color:#8b948d;letter-spacing:2px;}
+QLabel {color:#202b40;font-family:'Microsoft YaHei';font-size:12px;}
+QLabel#heading {font-size:24px;font-weight:700;color:#202b40;}
+QLabel#muted {color:#8b948d;font-size:11px;}
+QLabel#statusChip {color:#2f6a70;background:#e6f1f1;border:1px solid #c5dedf;border-radius:14px;padding:5px 12px;}
+QFrame#mapping {background:#fff;border:1px solid #e3e4df;border-radius:10px;}
+QPushButton,QComboBox {font-family:'Microsoft YaHei';font-size:12px;color:#202b40;background:#fff;border:1px solid #dcdfd9;border-radius:8px;padding:7px 10px;min-height:30px;}
+QPushButton:hover {background:#eef5f4;border-color:#4e79ad;}
+QPushButton:disabled,QComboBox:disabled {background:#f1f2ef;color:#a5aca6;border-color:#e3e4df;}
+QPushButton#primary {background:#4e79ad;color:#fff;border-color:#4e79ad;font-weight:700;}
+QLabel#driverStatus {color:#5a635c;font-size:12px;}
+QLabel#driverStatus[installed="true"] {color:#2e8b57;font-weight:700;}
+QPushButton#uninstall {background:#fff;color:#637b9d;border-color:#e3c4c4;font-weight:700;}
+QPushButton#uninstall:hover {background:#fdf0f0;border-color:#637b9d;}
+QPushButton#serviceStop {background:#637b9d;color:#fff;border-color:#637b9d;font-weight:700;}
+QPushButton#serviceStop:hover {background:#516d92;border-color:#516d92;}
+QPushButton#primary:hover {background:#3d6595;border-color:#3d6595;}
+QPushButton#keyname {background:#f1f3ef;font-weight:700;padding:9px 2px;color:#202b40;}
+QPushButton#mappingAction {background:#f5f6f3;padding:6px 2px;min-height:34px;border-radius:7px;text-align:center;}
+QPushButton#mappingAction:hover {background:#e6f1f1;border-color:#4e79ad;}
+QComboBox::drop-down {border:0;width:22px;}
+QComboBox QAbstractItemView {background:#fff;border:1px solid #dcdfd9;selection-background-color:#4e79ad;selection-color:#fff;outline:0;}
+QTextEdit {background:#fff;border:1px solid #e3e4df;border-radius:8px;color:#56605a;padding:6px;}
+QScrollArea {border:0;background:#f3f5f9;}
+"""
+
+_ICON_PATHS = {
+    'link': '<path d="M10 13.8a4.2 4.2 0 0 0 5.9 0l2.5-2.5a4.2 4.2 0 0 0-5.9-5.9L11.2 6.7"/><path d="M14 10.2a4.2 4.2 0 0 0-5.9 0l-2.5 2.5a4.2 4.2 0 1 0 5.9 5.9l1.3-1.3"/>',
+    'keys': '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9"/>',
+    'mic': '<rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
+    'play': '<path d="M8 5.2 19 12 8 18.8z" fill="COLOR" stroke="none"/>',
+    'stop': '<rect x="6" y="6" width="12" height="12" rx="2.5" fill="COLOR" stroke="none"/>',
+    'refresh': '<path d="M20 11a8 8 0 1 0-2.4 6.1"/><path d="M20 4.8v6.2h-6.2"/>',
+    'export': '<path d="M12 3.5v11"/><path d="M8 7.5 12 3.5l4 4"/><path d="M4.5 14.5v3.6a2.4 2.4 0 0 0 2.4 2.4h10.2a2.4 2.4 0 0 0 2.4-2.4v-3.6"/>',
+    'log': '<rect x="3.5" y="4" width="17" height="16" rx="2.2"/><path d="M7.5 9h9M7.5 13h9M7.5 17h6"/>',
+    'tray': '<rect x="1" y="1" width="22" height="22" rx="7" fill="#5486d7" stroke="none"/><path d="M7 6h4.4c4.1 0 6.6 2.2 6.6 6s-2.5 6-6.6 6H7z" fill="white" stroke="none"/><path d="M10 9v6h1.3c2.1 0 3.2-1 3.2-3s-1.1-3-3.2-3z" fill="#5486d7" stroke="none"/>',
+    'dot_on': '<circle cx="12" cy="12" r="7" fill="#2E8B57" stroke="#C9E6D7" stroke-width="1.5"/><circle cx="12" cy="12" r="2.4" fill="#FFFFFF" stroke="none"/>',
+    'dot_off': '<circle cx="12" cy="12" r="7" fill="#D8DAD5" stroke="#B9B4AC" stroke-width="1.5"/>',
+    'dot_wait': '<circle cx="12" cy="12" r="7" fill="#4A8C96" stroke="#C5DEDF" stroke-width="1.5"/><circle cx="12" cy="12" r="2.4" fill="#FFFFFF" stroke="none"/>',
+    'dot_fail': '<circle cx="12" cy="12" r="7" fill="#B05252" stroke="#E3C4C4" stroke-width="1.5"/>',
+}
+_ICON_CACHE = {}
+NAV_ICONS = ('link', 'keys', 'mic')
+
+
+def make_icon(name, color='#4A8C96', size=22):
+    """内嵌 SVG 单色图标，统一线宽与圆角，避免系统默认图标的廉价感。"""
+    key = (name, color, size)
+    if key in _ICON_CACHE:
+        return _ICON_CACHE[key]
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+           'stroke="%s" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">%s</svg>'
+           % (color, _ICON_PATHS[name].replace('COLOR', color)))
+    renderer = QSvgRenderer(QByteArray(svg.encode('utf-8')))
+    pixmap = QPixmap(size, size); pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap); painter.setRenderHint(QPainter.Antialiasing)
+    renderer.render(painter); painter.end()
+    result = QIcon(pixmap); _ICON_CACHE[key] = result
+    return result
+
+
+def hotkey_tokens(value):
+    """把 <cmd>+h 这类 pynput 快捷键转成 upstream 注入后端使用的 token。"""
+    try:
+        keys = HotKey.parse(value)
+    except Exception:
+        return ()
+    result = []
+    for key in keys:
+        char = getattr(key, 'char', None)
+        if char:
+            result.append(str(char).lower())
+            continue
+        name = getattr(key, 'name', '') or str(key).replace('Key.', '')
+        result.append({'cmd': 'win', 'super': 'win', 'meta': 'win',
+                       'esc': 'escape', 'space': 'space'}.get(name, name))
+    return tuple(result)
+
+
+def winuhid_ready(tokens):
+    """WinUHid 只有在驱动已装、DLL 完整且按键可注入时才算可用。"""
+    if not tokens:
+        return False
+    try:
+        import setup_services as ss
+        if ss.winuhid_state().get('installed') is not True:
+            return False
+        from motedeck import winuhid_windows
+        return bool(winuhid_windows.dll_available() and winuhid_windows.supports_tokens(tokens))
+    except Exception:
+        return False
+
+
+def winuhid_send(operation, tokens):
+    """按需拉起提权宿主并提交一次按键请求。"""
+    import setup_services as ss  # noqa: F401  确保 upstream 已进入 sys.path
+    from motedeck import winuhid_host_windows
+    winuhid_host_windows.ensure_host().request(
+        {'op': operation, 'tokens': list(tokens)})
+
+
+def foreground():
+    if sys.platform!='win32': return ''
+    user=ctypes.windll.user32
+    user.GetForegroundWindow.restype=ctypes.c_void_p
+    user.GetWindowThreadProcessId.argtypes=[ctypes.c_void_p,ctypes.POINTER(ctypes.c_ulong)]
+    pid=ctypes.c_ulong(); user.GetWindowThreadProcessId(user.GetForegroundWindow(),ctypes.byref(pid))
+    try: return psutil.Process(pid.value).name()
+    except psutil.Error: return ''
+
+def window_titles_by_pid():
+    """枚举所有可见窗口，返回 {pid: 窗口标题}，用于标记“有界面”的进程。"""
+    result={}
+    if sys.platform!='win32':return result
+    user=ctypes.windll.user32
+    callback=ctypes.WINFUNCTYPE(ctypes.c_bool,ctypes.c_void_p,ctypes.c_void_p)
+    @callback
+    def visit(hwnd,param):
+        if not user.IsWindowVisible(ctypes.c_void_p(hwnd)): return True
+        length=user.GetWindowTextLengthW(ctypes.c_void_p(hwnd))
+        if not length: return True
+        buf=ctypes.create_unicode_buffer(length+1)
+        user.GetWindowTextW(ctypes.c_void_p(hwnd),buf,length+1)
+        pid=ctypes.c_ulong()
+        user.GetWindowThreadProcessId(ctypes.c_void_p(hwnd),ctypes.byref(pid))
+        if buf.value and pid.value not in result: result[pid.value]=buf.value
+        return True
+    try: user.EnumWindows(visit,0)
+    except Exception: pass
+    return result
+
+
+def running_processes():
+    """只列真正在运行、有可见窗口的应用（任务管理器“应用”那一类），按窗口标题排序。"""
+    titles=window_titles_by_pid()
+    seen={}; rows=[]
+    for proc in psutil.process_iter(['pid','name','exe']):
+        try:
+            info=proc.info; pid=info.get('pid'); exe=info.get('exe') or ''
+            name=info.get('name') or (Path(exe).name if exe else '')
+            if not pid or not name or not exe: continue
+            # 只保留有可见窗口、且窗口有标题的进程——这就是“正在运行的应用”。
+            title=titles.get(pid)
+            if not title: continue
+            key=exe.casefold()
+            if key in seen: continue  # 同一程序多实例只列一条
+            rows.append({'pid':pid,'name':name,'exe':exe,'title':title,'has_window':True})
+            seen[key]=True
+        except (psutil.Error,OSError,ValueError): pass
+    rows.sort(key=lambda r:(r['title'] or r['name']).casefold())
+    return rows
+
+
+def process_running(path, pid=None):
+    """目标程序是否仍在运行；给了 pid 时该 pid 还活着就算。"""
+    target=str(Path(path)).casefold()
+    for proc in psutil.process_iter(['pid','exe']):
+        try:
+            if pid is not None:
+                if proc.info.get('pid')==pid: return True
+            elif (proc.info.get('exe') or '').casefold()==target: return True
+        except (psutil.Error,OSError):pass
+    return False
+
+
+def activate_process_window(path, pid=None):
+    """激活已运行程序的窗口（含最小化），返回是否成功；不新开进程。"""
+    if sys.platform!='win32':return False
+    target=str(Path(path)).casefold()
+    pids=set()
+    if pid is not None and process_running(path,pid):
+        pids.add(pid)
+    else:
+        for proc in psutil.process_iter(['pid','exe']):
+            try:
+                if (proc.info.get('exe') or '').casefold()==target:pids.add(proc.info['pid'])
+            except (psutil.Error,OSError):pass
+    if not pids:return False
+    user=ctypes.windll.user32;candidates=[]
+    callback=ctypes.WINFUNCTYPE(ctypes.c_bool,ctypes.c_void_p,ctypes.c_void_p)
+    @callback
+    def visit(hwnd,param):
+        wp=ctypes.c_void_p(hwnd)
+        pidv=ctypes.c_ulong();user.GetWindowThreadProcessId(wp,ctypes.byref(pidv))
+        if pidv.value in pids and user.IsWindowVisible(wp):
+            has_title=user.GetWindowTextLengthW(wp)>0
+            candidates.append((0 if has_title else 1,hwnd))
+        return True
+    try: user.EnumWindows(visit,0)
+    except Exception: return False
+    if not candidates:return False
+    candidates.sort()
+    hwnd=ctypes.c_void_p(candidates[0][1])
+    user.ShowWindow(hwnd,9)  # SW_RESTORE：最小化也恢复
+    try: user.SetForegroundWindow(hwnd)
+    except Exception: pass
+    return True
+
+
+def open_process_app(path, pid=None):
+    """优先激活旧进程窗口；进程已退出才新开，绝不对运行中的程序再开一个。"""
+    if activate_process_window(path,pid): return 'activated'
+    if process_running(path,pid): return 'running_no_window'
+    subprocess.Popen([path],shell=False)
+    return 'launched'
+
+
+_ICON_PROVIDER=None
+_ICON_CACHE={}
+def app_icon(path):
+    """从 exe 取系统应用图标，带缓存。"""
+    global _ICON_PROVIDER
+    key=str(path).casefold()
+    if key in _ICON_CACHE: return _ICON_CACHE[key]
+    if _ICON_PROVIDER is None: _ICON_PROVIDER=QFileIconProvider()
+    try: icon=_ICON_PROVIDER.icon(QFileInfo(str(path)))
+    except Exception: icon=QIcon()
+    _ICON_CACHE[key]=icon
+    return icon
+
+class RemoteView(QWidget):
+    selected = Signal(str)
+    def __init__(self):
+        super().__init__(); self.current='input'; self.setFixedSize(300,580)
+        self.points={'up':(142,76,'↑'), 'down':(142,174,'↓'), 'left':(93,125,'‹'), 'right':(191,125,'›'), 'ok':(142,125,'OK'), 'back':(101,245,'←'), 'voice':(183,245,'●'), 'home':(101,313,'⌂'), 'mute':(183,313,'×'), 'youtube':(101,381,'YouTube'), 'netflix':(183,381,'NETFLIX'), 'power':(101,449,'⏻'), 'input':(183,449,'⇥'), 'volume_up':(251,165,'+'), 'volume_down':(251,208,'−')}
+    def paintEvent(self,event):
+        p=QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        # Right-side volume rocker sits behind the body, like the physical remote.
+        for key,y in (('volume_up',146),('volume_down',190)):
+            selected=key==self.current
+            p.setPen(QPen(QColor('#4e79ad' if selected else '#c1c9d2'),1))
+            p.setBrush(QColor('#4e79ad' if selected else '#e1e7ee'))
+            p.drawRoundedRect(QRectF(238,y,20,39),8,8)
+        p.setPen(Qt.NoPen); p.setBrush(QColor('#d9ddd6')); p.drawRoundedRect(QRectF(36,17,218,550),105,105)
+        grad=QLinearGradient(45,20,240,560); grad.setColorAt(0,QColor('#ffffff'));grad.setColorAt(1,QColor('#eef1ec'))
+        p.setBrush(grad); p.setPen(QPen(QColor('#dcdfd9'),1));p.drawRoundedRect(QRectF(30,10,218,550),105,105)
+        p.setBrush(QColor('#f2f5f0'));p.setPen(QPen(QColor('#dfe4dd'),1));p.drawEllipse(QRectF(65,48,154,154))
+        for key,(x,y,label) in self.points.items():
+            if key.startswith('volume_'): continue
+            radius=14 if key.startswith('volume_') else (27 if key=='ok' else (17 if key in ('up','down','left','right','power','input') else 24))
+            selected=key==self.current; direction=key in ('up','down','left','right')
+            if not direction or selected:
+                if selected:
+                    p.setBrush(Qt.NoBrush); p.setPen(QPen(QColor('#4e79ad'),2))
+                    p.drawEllipse(QPointF(x,y),radius+3,radius+3)
+                fill='#4e79ad' if selected else '#202b40' if key=='voice' else '#ffffff'
+                p.setBrush(QColor(fill)); p.setPen(QPen(QColor('#4e79ad' if selected else '#dcdfd9'),1))
+                p.drawEllipse(QPointF(x,y),radius,radius)
+            ink=QColor('#ffffff' if selected or key=='voice' else '#39454a')
+            if key=='power':
+                p.setPen(QPen(ink,2.3,Qt.SolidLine,Qt.RoundCap));p.setBrush(Qt.NoBrush)
+                p.drawArc(QRectF(x-8,y-8,16,16),50*16,-280*16)
+                p.drawLine(x,y-10,x,y-1)
+                continue
+            if key=='input':
+                p.setPen(QPen(ink,2,Qt.SolidLine,Qt.SquareCap));p.setBrush(Qt.NoBrush)
+                p.drawLine(x-9,y-8,x+9,y-8);p.drawLine(x+9,y-8,x+9,y+8);p.drawLine(x+9,y+8,x-9,y+8)
+                p.drawLine(x-9,y-8,x-9,y-4);p.drawLine(x-9,y+4,x-9,y+8)
+                p.drawLine(x-10,y,x+4,y);p.drawLine(x+4,y,x,y-4);p.drawLine(x+4,y,x,y+4)
+                continue
+            if key=='voice':
+                p.setPen(Qt.NoPen);p.setBrush(ink)
+                for dx,dy,r in ((-6,-4,5),(3,-1,2.8),(4,7,3.5),(9,-6,1.5)):
+                    p.drawEllipse(QPointF(x+dx,y+dy),r,r)
+                continue
+            if key=='mute':
+                p.setPen(QPen(ink,2));p.setBrush(ink)
+                path=QPainterPath();path.moveTo(x-12,y-4);path.lineTo(x-7,y-4);path.lineTo(x-2,y-8);path.lineTo(x-2,y+8);path.lineTo(x-7,y+4);path.lineTo(x-12,y+4);path.closeSubpath();p.drawPath(path)
+                p.drawLine(x+4,y-4,x+11,y+4);p.drawLine(x+11,y-4,x+4,y+4)
+                continue
+            if key=='home':
+                p.setPen(Qt.NoPen);p.setBrush(ink)
+                path=QPainterPath();path.moveTo(x-10,y-1);path.lineTo(x,y-10);path.lineTo(x+10,y-1);path.lineTo(x+8,y-1);path.lineTo(x+8,y+9);path.lineTo(x+2,y+9);path.lineTo(x+2,y+3);path.lineTo(x-2,y+3);path.lineTo(x-2,y+9);path.lineTo(x-8,y+9);path.lineTo(x-8,y-1);path.closeSubpath();p.drawPath(path)
+                continue
+            p.setPen(ink)
+            font=QFont('Arial Narrow' if key in ('youtube','netflix') else 'Segoe UI', 7 if key in ('youtube','netflix') else 13);font.setBold(True);p.setFont(font)
+            p.drawText(QRectF(x-radius,y-radius,radius*2,radius*2),Qt.AlignCenter,label)
+        p.setPen(Qt.NoPen);p.setBrush(QColor('#687377'));p.drawRoundedRect(QRectF(138,447,9,4),2,2)
+        p.setPen(QPen(QColor('#a9b4bd'),1.5));p.setBrush(QColor('#ffffff'));p.drawEllipse(QPointF(142,493),7,7)
+        p.setPen(QColor('#9aa39c')); p.setFont(QFont('Microsoft YaHei',8));p.drawText(QRectF(60,506,165,20),Qt.AlignCenter,'Daly未下线')
+    def mousePressEvent(self,event):
+        pt=event.position(); candidates=[]
+        for key,(x,y,_) in self.points.items():
+            d=(pt.x()-x)**2+(pt.y()-y)**2
+            if key.startswith('volume_'):
+                if 237<=pt.x()<=264 and abs(pt.y()-y)<=20:candidates.append((d,key))
+            elif d<(30 if key=='ok' else 24)**2: candidates.append((d,key))
+        if candidates: self.current=min(candidates)[1];self.update();self.selected.emit(self.current)
+
+MODIFIER_TOKENS = ('ctrl', 'shift', 'alt', 'cmd')
+
+
+def qt_key_token(event):
+    """把 Qt 按键事件转成 pynput HotKey 能解析的 token（修饰键也返回 token）。"""
+    key = event.key()
+    modifier_keys = {Qt.Key_Control: 'ctrl', Qt.Key_Shift: 'shift',
+                     Qt.Key_Alt: 'alt', Qt.Key_Meta: 'cmd'}
+    if key in modifier_keys:
+        return modifier_keys[key]
+    special = {
+        Qt.Key_Space: 'space', Qt.Key_Return: 'enter', Qt.Key_Enter: 'enter',
+        Qt.Key_Tab: 'tab', Qt.Key_Backspace: 'backspace', Qt.Key_Delete: 'delete',
+        Qt.Key_Escape: 'esc', Qt.Key_Up: 'up', Qt.Key_Down: 'down',
+        Qt.Key_Left: 'left', Qt.Key_Right: 'right', Qt.Key_Home: 'home',
+        Qt.Key_End: 'end', Qt.Key_PageUp: 'pageup', Qt.Key_PageDown: 'pagedown',
+    }
+    if Qt.Key_F1 <= key <= Qt.Key_F35:
+        return 'f%d' % (key - Qt.Key_F1 + 1)
+    if key in special:
+        return special[key]
+    text = event.text().strip()
+    return text.lower() if len(text) == 1 and text.isalnum() else ''
+
+
+def pynput_key_token(key):
+    """把 pynput 按键对象转成 HotKey 可解析的 token。"""
+    for attr, name in (('ctrl', 'ctrl'), ('ctrl_l', 'ctrl'), ('ctrl_r', 'ctrl'),
+                       ('shift', 'shift'), ('shift_l', 'shift'), ('shift_r', 'shift'),
+                       ('alt', 'alt'), ('alt_l', 'alt'), ('alt_gr', 'alt'),
+                       ('cmd', 'cmd'), ('cmd_l', 'cmd'), ('cmd_r', 'cmd')):
+        candidate = getattr(Key, attr, None)
+        if candidate is not None and key == candidate:
+            return name
+    name = getattr(key, 'name', '') or ''
+    alias = {'escape': 'esc', 'return': 'enter', 'super': 'cmd', 'meta': 'cmd'}
+    if name in alias:
+        return alias[name]
+    char = getattr(key, 'char', None)
+    if char is not None:
+        c = str(char).lower()
+        if len(c) == 1 and c.isalnum():
+            return c
+    if name.startswith('f') and name[1:].isdigit():
+        return name
+    return None
+
+
+class HotkeyDialog(QDialog):
+    """录一次输入法语音键；支持 Ctrl+Win 这类纯修饰键组合，Esc 取消。"""
+
+    captured = Signal(str)  # 空串表示取消
+
+    def __init__(self, parent, current=''):
+        super().__init__(parent)
+        self.setWindowTitle('录入输入法语音键'); self.resize(380, 150)
+        self.value = None
+        self._done = False
+        self._down = []   # 仍按着的键
+        self._seen = []   # 本轮按过的全部键（松开后据此提交）
+        box = QVBoxLayout(self); box.setContentsMargins(22, 18, 22, 18); box.setSpacing(10)
+        hint = QLabel('按下要绑定的组合键（例如 Ctrl+Win 或 Ctrl+Shift+H），松开后自动录入。按 Ctrl+Win 时开始菜单可能弹出，属正常现象。')
+        hint.setWordWrap(True); hint.setObjectName('muted'); box.addWidget(hint)
+        self.view = QLabel('请按下组合键并松开…   Esc 取消')
+        self.view.setStyleSheet('font-size:18px;font-weight:700;color:#4e79ad;padding:12px;background:#f1f5f4;border-radius:8px;')
+        self.view.setAlignment(Qt.AlignCenter); box.addWidget(self.view)
+        current_label = QLabel('当前：'+current); current_label.setObjectName('muted'); box.addWidget(current_label)
+        self.captured.connect(self._finish)
+        # Windows 会把 Win 键抢给开始菜单，Qt 事件收不到，必须全局低级钩子捕获。
+        self._listener = None
+        try:
+            self._listener = Listener(on_press=self._on_press, on_release=self._on_release)
+            self._listener.start()
+        except Exception:
+            self._listener = None
+
+    def _combo_value(self, tokens):
+        ordered = []
+        for token in tokens:
+            if token and token not in ordered:
+                ordered.append(token)
+        ordered = ([t for t in ordered if t in MODIFIER_TOKENS] +
+                   [t for t in ordered if t not in MODIFIER_TOKENS])
+        if not ordered or (len(ordered) == 1 and ordered[0] in MODIFIER_TOKENS):
+            return ''
+        return '+'.join('<%s>' % t if len(t) > 1 else t for t in ordered)
+
+    def _finish(self, value):
+        if self._done:
+            return
+        self._done = True
+        if value:
+            self.value = value
+            self.view.setText(value)
+        self.accept()
+
+    def _on_press(self, key):
+        if self._done:
+            return False
+        if key == Key.esc:
+            self.captured.emit('')
+            return False
+        token = pynput_key_token(key)
+        if token:
+            if token not in self._down: self._down.append(token)
+            if token not in self._seen: self._seen.append(token)
+
+    def _on_release(self, key):
+        if self._done:
+            return
+        token = pynput_key_token(key)
+        if token in self._down:
+            self._down.remove(token)
+        if not self._down and self._seen:
+            value = self._combo_value(self._seen)
+            self._seen = []
+            if value:
+                self.captured.emit(value)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.captured.emit(''); return
+        for flag, name in ((Qt.ControlModifier, 'ctrl'), (Qt.AltModifier, 'alt'),
+                           (Qt.ShiftModifier, 'shift'), (Qt.MetaModifier, 'cmd')):
+            if event.modifiers() & flag and name not in self._seen:
+                self._seen.append(name)
+        token = qt_key_token(event)
+        if token and token not in self._seen:
+            self._seen.append(token)
+        value = self._combo_value(self._seen)
+        if value:
+            self.captured.emit(value)
+
+    def closeEvent(self, event):
+        if self._listener is not None:
+            try: self._listener.stop()
+            except Exception: pass
+        super().closeEvent(event)
+
+
+class AppPickerDialog(QDialog):
+    """任务管理器风格的应用选择器：从当前运行的进程里挑要绑定的程序。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('选择应用 · 运行中的应用'); self.resize(760, 520)
+        self.selected = None   # 选中的 exe 路径
+        self.selected_pid = None
+        self._rows = []
+        box = QVBoxLayout(self); box.setContentsMargins(18, 16, 18, 16); box.setSpacing(10)
+        title = QLabel('选择正在运行的应用'); title.setObjectName('heading'); box.addWidget(title)
+        hint = QLabel('只列出当前正在运行、有窗口的应用。按遥控器时直接切到这个已打开的窗口，不会另开一个。双击一行即可选择。')
+        hint.setObjectName('muted'); hint.setWordWrap(True); box.addWidget(hint)
+        toolbar = QHBoxLayout(); box.addLayout(toolbar)
+        self.search = QLineEdit(); self.search.setPlaceholderText('搜索进程名、窗口标题或路径…')
+        self.search.textChanged.connect(self._apply_filter); toolbar.addWidget(self.search, 1)
+        refresh = QPushButton(' 刷新'); refresh.setIcon(make_icon('refresh', '#4A8C96', 15))
+        refresh.setIconSize(QSize(15, 15)); refresh.clicked.connect(self.reload); toolbar.addWidget(refresh)
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(['应用', '窗口标题', 'PID', '路径'])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setIconSize(QSize(24, 24))
+        self.table.verticalHeader().setDefaultSectionSize(34)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        self.table.doubleClicked.connect(self._accept)
+        box.addWidget(self.table, 1)
+        self.count_label = QLabel(''); self.count_label.setObjectName('muted'); box.addWidget(self.count_label)
+        buttons = QHBoxLayout(); box.addLayout(buttons); buttons.addStretch()
+        cancel = QPushButton('取消'); cancel.clicked.connect(self.reject); buttons.addWidget(cancel)
+        ok = QPushButton('选择'); ok.setObjectName('primary'); ok.clicked.connect(self._accept); buttons.addWidget(ok)
+        self.reload()
+
+    def reload(self):
+        """重新读取系统进程（任务管理器数据源）。"""
+        self._rows = running_processes()
+        self._apply_filter()
+
+    def _apply_filter(self, text=None):
+        text = (self.search.text() if self.search is not None else '').strip().casefold()
+        rows = [r for r in self._rows if not text or
+                any(text in str(r.get(k, '')).casefold() for k in ('name', 'title', 'exe'))]
+        self.table.setRowCount(0)
+        for r in rows:
+            row = self.table.rowCount(); self.table.insertRow(row)
+            item = QTableWidgetItem(r['name'])
+            item.setIcon(app_icon(r['exe']))
+            item.setData(Qt.UserRole, r['exe'])
+            item.setData(Qt.UserRole + 1, r['pid'])
+            self.table.setItem(row, 0, item)
+            self.table.setItem(row, 1, QTableWidgetItem(r['title']))
+            self.table.setItem(row, 2, QTableWidgetItem(str(r['pid'])))
+            self.table.setItem(row, 3, QTableWidgetItem(r['exe']))
+        self.count_label.setText('共 %d 个正在运行的应用' % len(rows))
+
+    def _accept(self):
+        row = self.table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, '选择应用', '请先在列表里选中一个进程。'); return
+        item = self.table.item(row, 0)
+        path = item.data(Qt.UserRole) if item else None
+        if not path or not Path(path).is_file():
+            QMessageBox.warning(self, '选择应用', '该进程没有可用的程序文件，请换一个。'); return
+        self.selected = path
+        self.selected_pid = item.data(Qt.UserRole + 1)
+        self.accept()
+
+
+class Window(QMainWindow):
+    def __init__(self, smoke=False):
+        super().__init__(); self.setWindowTitle('遥控万象 · 遥控你的工作流'); self.resize(1350,850); self.setMinimumSize(1100,760)
+        # 只保留最小化 / 关闭；最大化对遥控台没有意义，也容易被误触。
+        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
+        self.path=Path(__file__).with_name('config.json')
+        self.log_path=Path(__file__).with_name('daly-connection.log')
+        self._log_cache=''
+        self.config_error=''
+        try:
+            self.config=load(self.path)
+        except Exception as e:
+            self.config=defaults()
+            self.config_error=str(e)
+        self.process=''; self.listener=None; self._voice_hold=None
+        self.bridge=Bridge(); self.bridge.event.connect(self.dispatch); self.bridge.native_status.connect(self.native_status)
+        self.bridge.voice_done.connect(lambda:setattr(self,'_voice_starting',False))
+        self.bridge.voice_pressed.connect(self.voice_key_down)
+        self.bridge.voice_released.connect(self.voice_key_up)
+        from native_remote import Receiver
+        self.bridge.key_pressed.connect(self.flash_remote)
+        self.receiver=Receiver(self.bridge.event.emit,self.bridge.native_status.emit,
+                               self._remote_key_press,self._remote_key_release)
+        self.native_text='未连接遥控器'
+        self.vibe=None
+        self.voice_test=VoiceTest();self.recording=None; self.cancel_play=threading.Event(); self.playing=False
+        shell=QWidget(); self.setCentralWidget(shell);shell_layout=QHBoxLayout(shell);shell_layout.setContentsMargins(0,0,0,0);shell_layout.setSpacing(0)
+        sidebar=QFrame();sidebar.setObjectName('sidebar');sidebar.setFixedWidth(78);nav=QVBoxLayout(sidebar);nav.setContentsMargins(8,24,8,20);nav.setSpacing(12)
+        brand=QLabel();brand.setAlignment(Qt.AlignCenter);brand.setFixedHeight(62);brand.setPixmap(make_icon('tray',size=48).pixmap(QSize(48,48)));brand.setToolTip('遥控万象');nav.addWidget(brand)
+        self.tabs=QTabWidget();self.tabs.tabBar().hide();shell_layout.addWidget(sidebar);shell_layout.addWidget(self.tabs,1)
+        self.nav_buttons=[]
+        for index,label in enumerate(['连接','按键','语音']):
+            button=QToolButton();button.setText(label);button.setCheckable(True);button.setObjectName('navButton')
+            button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon);button.setIconSize(QSize(22,22))
+            button.clicked.connect(lambda checked=False,i=index:self.tabs.setCurrentIndex(i));nav.addWidget(button);self.nav_buttons.append(button)
+        nav.addStretch();self.tabs.currentChanged.connect(self.page_changed)
+        connect=QWidget();connect_box=QVBoxLayout(connect);connect_box.setContentsMargins(32,24,32,20);connect_box.setSpacing(14)
+        mark=QLabel('遥控万象');mark.setObjectName('brand');connect_box.addWidget(mark)
+        title_row=QHBoxLayout();connect_box.addLayout(title_row)
+        device_title=QLabel('连接');device_title.setObjectName('heading');title_row.addWidget(device_title)
+        title_row.addStretch()
+        hero=QFrame();hero.setObjectName('hero');hero_box=QHBoxLayout(hero);hero_box.setContentsMargins(28,20,28,20);connect_box.addWidget(hero)
+        hero_left=QVBoxLayout();hero_box.addLayout(hero_left,1)
+        self.pair_status=QLabel('蓝牙状态：正在检查');self.pair_status.setObjectName('heroSmall');hero_left.addWidget(self.pair_status)
+        self.device_status=QLabel('未连接遥控器');self.device_status.setObjectName('heroSmall');self.device_status.setWordWrap(True);hero_left.addWidget(self.device_status)
+        self.retry_status=QLabel('重连状态：待命');self.retry_status.setObjectName('heroSmall');self.retry_status.setWordWrap(True);hero_left.addWidget(self.retry_status)
+        self.voice_status=QLabel('语音：未启动');self.voice_status.setObjectName('heroSmall');self.voice_status.setWordWrap(True);hero_left.addWidget(self.voice_status)
+        hero_actions=QVBoxLayout();hero_box.addLayout(hero_actions);hero_actions.addStretch()
+        self.battery_label=QLabel('遥控器电量  ·  读取中');self.battery_label.setObjectName('battery');self.battery_label.setAlignment(Qt.AlignRight);hero_actions.addWidget(self.battery_label)
+        self.service_button=QPushButton(' 启动服务');self.service_button.setObjectName('primary');self.service_button.setIcon(make_icon('play','#ffffff',16));self.service_button.setIconSize(QSize(16,16));self.service_button.clicked.connect(self.toggle_service);hero_actions.addWidget(self.service_button)
+        hero_actions.addStretch()
+        inject_title=QLabel('注入方法');inject_title.setObjectName('section');connect_box.addWidget(inject_title)
+        inject_row=QHBoxLayout();inject_row.setSpacing(10);connect_box.addLayout(inject_row)
+        self.inject_combo=QComboBox();self.inject_combo.addItem('SendInput（默认）','sendinput');self.inject_combo.addItem('WinUHid（虚拟键盘，可选）','winuhid')
+        self.inject_combo.setCurrentIndex(max(0,self.inject_combo.findData(normalize_inject_mode(self.config.get('extensions',{}).get('inject_mode')))));inject_row.addWidget(self.inject_combo)
+        self.inject_note=QLabel('SendInput 开箱即用；只有部分忽略合成按键的输入法才需要 WinUHid 可选驱动。');self.inject_note.setObjectName('muted');self.inject_note.setWordWrap(True);inject_row.addWidget(self.inject_note,1)
+        self.inject_combo.currentIndexChanged.connect(self.change_inject_mode)
+        drivers_title=QLabel('驱动与环境');drivers_title.setObjectName('section');connect_box.addWidget(drivers_title)
+        drivers=QHBoxLayout();drivers.setSpacing(14);connect_box.addLayout(drivers)
+        self.winuhid_card=QFrame();self.winuhid_card.setObjectName('surface');hid_outer=QHBoxLayout(self.winuhid_card);hid_outer.setContentsMargins(16,10,16,10);hid_col=QVBoxLayout();hid_col.setSpacing(3);hid_outer.addLayout(hid_col,1);drivers.addWidget(self.winuhid_card,1)
+        hid_head=QLabel('WinUHid 虚拟键盘   ·   可选');hid_head.setObjectName('cardTitle');hid_col.addWidget(hid_head)
+        self.winuhid_status=QLabel('检查中…');self.winuhid_status.setObjectName('driverStatus');self.winuhid_status.setWordWrap(True);hid_col.addWidget(self.winuhid_status)
+        self.hid_hint=QLabel('当前用 SendInput，不装也能正常按键。');self.hid_hint.setObjectName('muted');self.hid_hint.setWordWrap(True);hid_col.addWidget(self.hid_hint)
+        self.hid_button=QPushButton('一键安装');self.hid_button.setObjectName('primary');hid_outer.addWidget(self.hid_button,0,Qt.AlignVCenter)
+        self.vb_card=QFrame();self.vb_card.setObjectName('surface');vb_outer=QHBoxLayout(self.vb_card);vb_outer.setContentsMargins(16,10,16,10);vb_col=QVBoxLayout();vb_col.setSpacing(3);vb_outer.addLayout(vb_col,1);drivers.addWidget(self.vb_card,1)
+        vb_head=QLabel('VB-CABLE 语音驱动');vb_head.setObjectName('cardTitle');vb_col.addWidget(vb_head)
+        self.vb_status=QLabel('检查中…');self.vb_status.setObjectName('driverStatus');vb_col.addWidget(self.vb_status)
+        self.vb_button=QPushButton('一键安装');self.vb_button.setObjectName('primary');vb_outer.addWidget(self.vb_button,0,Qt.AlignVCenter)
+        self.hid_button.clicked.connect(self.toggle_winuhid)
+        self.vb_button.clicked.connect(self.toggle_vb_cable)
+        self.hid_installed=None; self.vb_installed=None
+        log_title=QLabel('服务日志');log_title.setObjectName('section');connect_box.addWidget(log_title)
+        log_card=QFrame();log_card.setObjectName('surface');log_col=QVBoxLayout(log_card);log_col.setContentsMargins(14,12,14,12);log_col.setSpacing(8);connect_box.addWidget(log_card,1)
+        log_head=QHBoxLayout();log_col.addLayout(log_head)
+        log_head.addWidget(QLabel('最近 200 行 · 自动刷新'));log_head.addStretch()
+        log_refresh=QPushButton(' 刷新日志');log_refresh.setIcon(make_icon('refresh','#4A8C96',15));log_refresh.setIconSize(QSize(15,15));log_refresh.clicked.connect(self.refresh_log);log_head.addWidget(log_refresh)
+        self.log_view=QTextEdit();self.log_view.setReadOnly(True);self.log_view.setMinimumHeight(150);self.log_view.setPlaceholderText('启动服务后，连接与驱动日志显示在这里');log_col.addWidget(self.log_view)
+        footer=QHBoxLayout();connect_box.addLayout(footer)
+        bluetooth=QPushButton('打开 Windows 蓝牙设置');bluetooth.clicked.connect(lambda:__import__('os').startfile('ms-settings:bluetooth'));footer.addWidget(bluetooth)
+        export=QPushButton(' 导出配置');export.setIcon(make_icon('export','#4A8C96',15));export.setIconSize(QSize(15,15));export.clicked.connect(self.export_config);footer.addWidget(export);footer.addStretch()
+        self.tabs.addTab(connect,'连接')
+        self.bridge.pairing_status.connect(self.pair_status.setText)
+        self.bridge.battery_status.connect(self.battery_label.setText)
+        self.bridge.config_status.connect(self.connection_status)
+        QTimer.singleShot(0,self.refresh_pairing);QTimer.singleShot(0,self.refresh_drivers);QTimer.singleShot(0,self.refresh_log)
+        root=QWidget(); self.tabs.addTab(root,'按键'); outer=QVBoxLayout(root); outer.setContentsMargins(24,24,24,18);outer.setSpacing(14)
+        header=QHBoxLayout();outer.addLayout(header)
+        title=QLabel('按键映射');title.setObjectName('heading');header.addWidget(title)
+        subtitle=QLabel('测试模式：按遥控器按键会高亮，不执行已设置动作');subtitle.setObjectName('muted');header.addWidget(subtitle);header.addStretch()
+        self.profile=QComboBox();self.profile.addItems(self.config['profiles']);self.profile.hide()
+        self.status=QLabel('● 待连接');self.status.setObjectName('statusChip');self.status.hide()
+        self.key='ok'; self.gesture='single'; self.row_buttons={}; self.editor=None
+        row=QHBoxLayout();row.setSpacing(12);outer.addLayout(row,1)
+        left=QVBoxLayout();right=QVBoxLayout();row.addLayout(left,5)
+        self.remote=RemoteView();row.addWidget(self.remote,0,Qt.AlignCenter);row.addLayout(right,6)
+        self.remote.selected.connect(lambda k:self.open_editor(k,'single'))
+        def add_row(parent,key):
+            card=QFrame();card.setObjectName('mapping');layout=QHBoxLayout(card);layout.setContentsMargins(8,5,8,5);layout.setSpacing(5)
+            name=QPushButton(LABELS[KEYS.index(key)]);name.setObjectName('keyname');name.setFixedWidth(58);name.clicked.connect(lambda:self.open_editor(key,'single'));layout.addWidget(name)
+            for gesture,caption in zip(GESTURES,['单击','双击','长按']):
+                col=QVBoxLayout();col.setSpacing(1);head=QLabel(caption);head.setAlignment(Qt.AlignCenter);head.setObjectName('muted');col.addWidget(head)
+                btn=QPushButton('未设置');btn.setObjectName('mappingAction');btn.clicked.connect(lambda checked=False,k=key,g=gesture:self.open_editor(k,g));col.addWidget(btn);layout.addLayout(col,1);self.row_buttons[(key,gesture)]=btn
+            parent.addWidget(card)
+        for key in ['power','up','left','back','home','youtube','netflix','input']:add_row(left,key)
+        for key in ['voice','right','ok','down','mute','volume_up','volume_down']:add_row(right,key)
+        right.addStretch()
+        footer=QHBoxLayout();outer.addLayout(footer)
+        guide=QPushButton('使用指南');guide.clicked.connect(self.guide);footer.addWidget(guide)
+        advanced=QPushButton('高级配置');advanced.clicked.connect(self.edit_config);footer.addWidget(advanced)
+        self.log=QTextEdit();self.log.setReadOnly(True);self.log.setMaximumHeight(52);self.log.setPlaceholderText('操作提示');footer.addWidget(self.log,1)
+        self.setStyleSheet(APP_STYLE)
+        self.setup_statusbar()
+        self.setup_voice()
+        self.minimize_button=QToolButton(self);self.minimize_button.setObjectName('windowMinimize');self.minimize_button.setText('−');self.minimize_button.setToolTip('最小化到托盘');self.minimize_button.setFixedSize(36,32);self.minimize_button.clicked.connect(self.showMinimized);self.minimize_button.raise_()
+        self.tabs.setCurrentIndex(0);self.nav_buttons[0].setChecked(True)
+        self.profile.currentTextChanged.connect(self.refresh);self.refresh()
+        self.setWindowIcon(make_icon('tray',size=256));QApplication.instance().setWindowIcon(make_icon('tray',size=256))
+        self.tray=QSystemTrayIcon(make_icon('tray',size=64),self)
+        self.tray.setToolTip('遥控万象 · 点击恢复窗口')
+        traymenu=QMenu()
+        open_action=traymenu.addAction(' 打开主界面');open_action.setIcon(make_icon('link','#4A8C96',16));open_action.triggered.connect(self.restore_window)
+        traymenu.addSeparator()
+        quit_action=traymenu.addAction(' 退出');quit_action.setIcon(make_icon('stop','#637b9d',16));quit_action.triggered.connect(QApplication.quit)
+        self.tray.setContextMenu(traymenu)
+        self.tray.activated.connect(lambda reason:self.restore_window() if reason in (QSystemTrayIcon.Trigger,QSystemTrayIcon.DoubleClick) else None)
+        self.tray.show()
+        self._refresh_inject_hint()
+        self.timer=QTimer(self); self.timer.timeout.connect(self.poll); self.timer.start(400)
+        self.battery_timer=QTimer(self);self.battery_timer.timeout.connect(self.refresh_pairing);self.battery_timer.start(60000)
+        if not smoke:
+            # Three banks preserve upstream gesture detection, avoiding synthetic key-up ambiguity.
+            mapping={'<f8>':lambda:self.bridge.event.emit('__stop__',''),'<f9>':lambda:self.bridge.event.emit('__cancel__','')}
+            for i,k in enumerate(KEYS):
+                for g,mods in zip(GESTURES,['<ctrl>+<alt>','<ctrl>+<alt>+<shift>','<ctrl>+<alt>+<cmd>']):
+                    mapping[mods+'+<f'+str(i+1)+'>']=lambda k=k,g=g:self.bridge.event.emit(k,g)
+            self.listener=GlobalHotKeys(mapping); self.listener.start()
+        QApplication.instance().aboutToQuit.connect(self.cleanup)
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        path=QPainterPath();path.addRoundedRect(QRectF(self.rect()),14,14)
+        self.setMask(QRegion(path.toFillPolygon().toPolygon()))
+        if hasattr(self,'minimize_button'):
+            self.minimize_button.move(self.width()-48,12);self.minimize_button.raise_()
+    def mousePressEvent(self,event):
+        if event.button()==Qt.LeftButton and event.position().y()<85:
+            self._drag_offset=event.globalPosition().toPoint()-self.frameGeometry().topLeft()
+        super().mousePressEvent(event)
+    def mouseMoveEvent(self,event):
+        if event.buttons() & Qt.LeftButton and hasattr(self,'_drag_offset'):
+            self.move(event.globalPosition().toPoint()-self._drag_offset)
+        super().mouseMoveEvent(event)
+    def mouseReleaseEvent(self,event):
+        if hasattr(self,'_drag_offset'):del self._drag_offset
+        super().mouseReleaseEvent(event)
+    def cleanup(self):
+        self._release_hold(self._voice_hold); self._voice_hold=None
+        if self.recording and self.recording!='waiting': self.recording.stop()
+        self.cancel_play.set(); self.receiver.stop()
+        if self.vibe:self.vibe.stop()
+        if self.listener: self.listener.stop()
+        self.tray.hide()
+    def closeEvent(self,e):
+        if QSystemTrayIcon.isSystemTrayAvailable(): e.ignore(); self.hide()
+        else: e.accept()
+    def changeEvent(self,event):
+        super().changeEvent(event)
+        if event.type()==QEvent.WindowStateChange and self.isMinimized() and QSystemTrayIcon.isSystemTrayAvailable():
+            # 最小化也走托盘，和关闭按钮行为保持一致。
+            QTimer.singleShot(0,self._minimize_to_tray)
+    def _minimize_to_tray(self):
+        if self.isMinimized(): self.hide()
+    def restore_window(self):
+        self.showNormal();self.raise_();self.activateWindow()
+        # 录制期间编辑器是最小化到任务栏的，恢复时要用 showNormal 把它还原，
+        # 并且窗口保持显示，方便继续编辑刚录好的动作。
+        editor=getattr(self,'editor',None)
+        if editor and (self.recording or editor.isMinimized()):
+            editor.showNormal();editor.raise_();editor.activateWindow()
+    def _minimize_for_recording(self):
+        """录制时把工具收起来，让出屏幕给被录制的目标应用。
+
+        注意：编辑器是正在 exec() 的模态对话框，直接 hide() 会结束它的事件循环，
+        导致编辑器关闭、录制被丢弃、按 F8 后窗口再也弹不出来。
+        showMinimized() 只是最小化，不会终止 exec()，F8 时能原样恢复。
+        """
+        editor=getattr(self,'editor',None)
+        if editor:editor.showMinimized()
+        self.hide()
+        try:
+            self.tray.showMessage('遥控万象 · 正在录制',
+                                  '已最小化到托盘，操作目标应用；按 F8 结束并命名保存。',
+                                  QSystemTrayIcon.Information,4000)
+        except Exception:pass
+        self.log.append('已最小化到托盘，正在录制；按 F8 结束并命名保存')
+    def setup_statusbar(self):
+        bar=QStatusBar();self.setStatusBar(bar)
+        def add(text,tip):
+            row=QWidget();layout=QHBoxLayout(row);layout.setContentsMargins(0,0,0,0);layout.setSpacing(5)
+            dot=QLabel();dot.setFixedSize(14,14)
+            label=QLabel(text);label.setToolTip(tip)
+            layout.addWidget(dot);layout.addWidget(label);bar.addWidget(row)
+            return dot,label
+        self.sb_key_icon,self.sb_key_text=add('按键：未连接','按键接收器状态')
+        self.sb_voice_icon,self.sb_voice_text=add('语音：未启动','VibeMote 语音状态')
+        self.sb_endpoint_icon,self.sb_endpoint_text=add('端点：自动选择','当前语音写入端点')
+        self.sb_profile_text=QLabel('档案：全局');self.sb_profile_text.setToolTip('当前按键场景');bar.addPermanentWidget(self.sb_profile_text)
+        sep=QFrame();sep.setFrameShape(QFrame.VLine);bar.addPermanentWidget(sep)
+        mark=QLabel(' 遥控万象 ');mark.setObjectName('brand');bar.addPermanentWidget(mark)
+        for dot,state in ((self.sb_key_icon,'off'),(self.sb_voice_icon,'off'),(self.sb_endpoint_icon,'on')):
+            dot.setProperty('state',state);dot.setPixmap(make_icon('dot_'+state,size=14).pixmap(QSize(14,14)))
+    def _set_status(self,dot,label,text,state):
+        if label.text()!=text: label.setText(text)
+        if dot.property('state')!=state:
+            dot.setProperty('state',state)
+            dot.setPixmap(make_icon('dot_'+state,size=14).pixmap(QSize(14,14)))
+    def poll(self):
+        p=foreground()
+        if p and p.lower() not in ('python.exe','pythonw.exe'): self.process=p
+        name,_=resolve(self.config,self.process,'input','single')
+        vibe_keys=bool(self.vibe and self.vibe.tap and self.vibe.tap.is_alive())
+        keys_ready=bool(self.receiver.running or (vibe_keys and self.vibe.tap.ready))
+        text=f'● {"服务就绪" if keys_ready else ("启动中" if vibe_keys else "待连接")}  ·  当前档案：{name}'
+        if self.status.text()!=text: self.status.setText(text)
+        self.status.setToolTip(self.native_text)
+        state=self.receiver.runtime.read()
+        key_text='按键：'+('接收已就绪' if keys_ready else ('正在连接，请按一下遥控器唤醒' if vibe_keys else '未启动，点击「启动服务」'))
+        self.device_status.setText(key_text)
+        voice_running=bool(self.vibe and self.vibe.voice and self.vibe.voice.is_alive())
+        voice=bool(voice_running and self.vibe.voice.connected)
+        starting=getattr(self,'_voice_starting',False)
+        missing=bool(voice_running and self.vibe.voice.misses)
+        voice_text='麦克风：'+('已连接，可到语音页录音测试' if voice else ('暂不可用，未读到语音服务' if missing else ('正在连接，可按一下遥控器唤醒' if voice_running or starting else '未连接')))
+        self.voice_status.setText(voice_text)
+        self.voice_status.setStyleSheet('color:#69c59a;font-weight:700;' if voice else 'color:#e2bd75;')
+        hint=('按键可独立使用。语音正在自动重试；持续失败可停止后重新启动服务。' if missing else '')
+        self.retry_status.setText(hint)
+        self.retry_status.setVisible(bool(hint))
+        active=voice_running or starting or vibe_keys or self.receiver.running or state['state'] in ('retrying','connecting','stopping')
+        label=' 停止服务' if active else ' 启动服务'
+        if self.service_button.text()!=label:
+            self.service_button.setText(label)
+            self.service_button.setIcon(make_icon('stop' if active else 'play','#ffffff',16))
+            self.service_button.setObjectName('serviceStop' if active else 'primary')
+            self.service_button.style().unpolish(self.service_button);self.service_button.style().polish(self.service_button)
+        # 底部状态栏：按键 / 语音 / 端点 / 档案，一眼能看到链路状态。
+        key_state='on' if keys_ready else ('wait' if vibe_keys or state['state'] in ('retrying','connecting') else ('fail' if state['state']=='failed' else 'off'))
+        self._set_status(self.sb_key_icon,self.sb_key_text,key_text[:44],key_state)
+        self.sb_key_text.setToolTip(key_text)
+        voice_state='on' if voice else ('wait' if voice_running or starting else 'off')
+        self._set_status(self.sb_voice_icon,self.sb_voice_text,voice_text,voice_state)
+        choice=self.config.get('extensions',{}).get('audio_output')
+        endpoint_name=choice.get('name','自动选择') if isinstance(choice,dict) else '自动选择 VB-CABLE'
+        self._set_status(self.sb_endpoint_icon,self.sb_endpoint_text,'端点：'+endpoint_name[:20],'on')
+        self.sb_endpoint_text.setToolTip('当前语音写入端点：'+endpoint_name)
+        profile_text='档案：'+self.profile.currentText()
+        if self.sb_profile_text.text()!=profile_text:self.sb_profile_text.setText(profile_text)
+        self._poll_tick=getattr(self,'_poll_tick',0)+1
+        if self.tabs.currentIndex()==0 and self._poll_tick%5==0: self.refresh_log()
+    def native_status(self,text):
+        self.native_text=text; self.log.append(text)
+        if hasattr(self,'log_view'): self.log_view.append(text)
+    def _remote_key_press(self,key):
+        self.bridge.key_pressed.emit(key)
+        if key=='voice': self.bridge.voice_pressed.emit()
+    def _remote_key_release(self,key):
+        if key=='voice': self.bridge.voice_released.emit()
+    def inject_mode(self):
+        return normalize_inject_mode(self.config.get('extensions',{}).get('inject_mode'))
+    def _inject_hold(self,value):
+        tokens=hotkey_tokens(value)
+        if not tokens: return None
+        if self.inject_mode()=='winuhid' and winuhid_ready(tokens):
+            try:
+                winuhid_send('key_down',tokens)
+                return ('winuhid',tokens)
+            except Exception as e:
+                self.log.append('WinUHid 按住失败，已回退 SendInput：'+str(e))
+        try:
+            keys=HotKey.parse(value); controller=Controller()
+            for key in keys: controller.press(key)
+            return ('sendinput',keys)
+        except Exception as e:
+            self.log.append('按住输入法语音键失败：'+str(e));return None
+    def _release_hold(self,handle):
+        if not handle: return
+        kind,keys=handle
+        try:
+            if kind=='winuhid': winuhid_send('key_up',keys)
+            else:
+                controller=Controller()
+                for key in reversed(keys): controller.release(key)
+        except Exception as e:
+            self.log.append('释放输入法语音键失败：'+str(e))
+    def in_key_test(self):
+        active=QApplication.activeWindow()
+        return bool(self.isVisible() and self.tabs.currentIndex()==1 and
+                    (active is self or (active is not None and self.isAncestorOf(active))))
+    def voice_key_down(self):
+        """遥控器麦克风键默认走输入法语音：按下时按住输入法语音键。"""
+        if self.isVisible() and self.isActiveWindow() and self.tabs.currentIndex()==2:
+            if self.voice_test.recording:return
+            self.voice_test.begin();self.voice_test_status.setText('正在录音，请说话…');self.voice_play.setEnabled(False);return
+        if self._voice_hold or self.in_key_test(): return
+        _,aid=resolve(self.config,self.process,'voice','single')
+        if self.config['actions'].get(aid,{}).get('type')!='remote_voice': return
+        value=self.config.get('extensions',{}).get('ime_voice_hotkey') or DEFAULT_IME_VOICE_HOTKEY
+        self._voice_hold=self._inject_hold(value)
+        if self._voice_hold: self.log.append('遥控器麦克风：已按住输入法语音键 '+value)
+    def voice_key_up(self):
+        if self.voice_test.recording:
+            size=self.voice_test.end();self.voice_test_status.setText('录音完成，可以回放' if size else '没有收到声音，请检查语音连接和声卡');self.voice_play.setEnabled(bool(size))
+        if not self._voice_hold: return
+        self._release_hold(self._voice_hold); self._voice_hold=None
+        self.log.append('遥控器麦克风：已松开输入法语音键')
+    def page_changed(self,index):
+        for n,b in enumerate(self.nav_buttons):
+            b.setChecked(n==index)
+            b.setIcon(make_icon(NAV_ICONS[n],'#4e79ad' if n==index else '#9ba49d',22))
+        # 切到语音页时重新读一次真实端点，不需要用户手动点刷新。
+        if index==2: QTimer.singleShot(0,lambda:getattr(self,'_load_endpoints',lambda:None)())
+        if index!=2 and self.voice_test.recording:self.voice_key_up()
+        if index==1: self.voice_key_up()
+        # Cancel pending click timers whenever test mode changes.
+        self.receiver.gestures.reset()
+        if self.vibe:self.vibe.gesture.reset()
+    def flash_remote(self,key):
+        if not self.in_key_test() or key not in KEYS:return
+        self.remote.current=key;self.remote.update()
+        # 只高亮这只键当前映射的动作按钮，不闪右侧的单击/双击/长按三列。
+        button=self.row_buttons.get((key,'single'))
+        if button:button.setStyleSheet('background:#4e79ad;border:1px solid #4e79ad;color:#ffffff;font-weight:700;')
+        self._flash_generation=getattr(self,'_flash_generation',0)+1; generation=self._flash_generation
+        def restore():
+            if generation!=self._flash_generation:return
+            for (k,g),item in self.row_buttons.items():item.setStyleSheet('')
+            self.remote.current=self.key;self.remote.update()
+        QTimer.singleShot(650,restore)
+    def change_inject_mode(self,index=None):
+        mode=self.inject_combo.currentData() or DEFAULT_INJECT_MODE
+        self.config.setdefault('extensions',{})['inject_mode']=mode
+        try: save(self.path,self.config)
+        except Exception as e: self.bridge.config_status.emit('注入方法保存失败：'+str(e))
+        self._refresh_inject_hint()
+        self.bridge.config_status.emit('注入方法已切换：'+('SendInput（默认）' if mode=='sendinput' else 'WinUHid（虚拟键盘，可选）'))
+    def record_ime_hotkey(self):
+        dialog=HotkeyDialog(self,self.config.get('extensions',{}).get('ime_voice_hotkey') or DEFAULT_IME_VOICE_HOTKEY)
+        if dialog.exec()!=QDialog.Accepted or not dialog.value: return
+        try: HotKey.parse(dialog.value)
+        except Exception as e:
+            QMessageBox.warning(self,'快捷键无效','无法识别这个组合键：'+str(e));return
+        self.config.setdefault('extensions',{})['ime_voice_hotkey']=dialog.value
+        try: save(self.path,self.config)
+        except Exception as e:
+            QMessageBox.warning(self,'保存失败',str(e));return
+        self.ime_hotkey_label.setText(dialog.value)
+        self.log.append('输入法语音键已录入：'+dialog.value)
+        self.bridge.config_status.emit('输入法语音键已保存：'+dialog.value)
+    def _refresh_inject_hint(self):
+        if normalize_inject_mode(self.config.get('extensions',{}).get('inject_mode'))=='sendinput':
+            self.inject_note.setText('SendInput 开箱即用；只有部分忽略合成按键的输入法才需要 WinUHid 可选驱动。')
+            self.hid_hint.setText('当前用 SendInput，不装也能正常按键。')
+        else:
+            self.inject_note.setText('WinUHid 需要驱动和管理员授权的注入宿主；装好后按键不会被标成合成输入。')
+            self.hid_hint.setText('当前注入方法为 WinUHid；驱动未就绪时会自动回退 SendInput。')
+    def connection_status(self,text):
+        if text.startswith('WINUHID|'):
+            installed,detail=text.split('|',1)[1].split('::',1); self._set_driver(self.winuhid_status,self.hid_button,installed=='1',detail,self.toggle_winuhid);return
+        if text.startswith('VB|'):
+            installed,detail=text.split('|',1)[1].split('::',1); self._set_driver(self.vb_status,self.vb_button,installed=='1',detail,self.toggle_vb_cable)
+            if installed=='1': QTimer.singleShot(300,lambda:getattr(self,'_load_endpoints',lambda:None)())
+            return
+        self.log_view.append(text)
+    def _set_driver(self,label,button,installed,detail,callback):
+        if button is self.hid_button: self.hid_installed=installed
+        else: self.vb_installed=installed
+        label.setText(('● 已安装' if installed else '○ 未安装')+('  ·  '+detail if detail else ''))
+        label.setProperty('installed','true' if installed else 'false')
+        label.style().unpolish(label);label.style().polish(label)
+        button.setText('卸载' if installed else '一键安装')
+        button.setObjectName('uninstall' if installed else 'primary')
+        button.style().unpolish(button);button.style().polish(button)
+        try: button.clicked.disconnect()
+        except RuntimeError: pass
+        button.clicked.connect(callback)
+    def refresh_drivers(self):
+        def run():
+            try:
+                import setup_services as ss
+                state=ss.winuhid_state()
+                installed=state['installed']
+                if installed is None: detail='状态读取失败'
+                elif installed: detail='虚拟键盘驱动就绪'
+                else: detail='内置驱动包就绪' if state['installer'] else '内置驱动包缺失'
+                self.bridge.config_status.emit('WINUHID|'+('1' if installed else '0')+'::'+detail)
+                vb=ss.vb_cable_state()
+                self.bridge.config_status.emit('VB|'+('1' if vb else '0')+'::'+('虚拟声卡就绪' if vb else '未检测到完整声卡' if vb is False else '检测失败'))
+            except Exception as e:
+                self.bridge.config_status.emit('驱动检查失败：'+str(e))
+        threading.Thread(target=run,daemon=True).start()
+    def toggle_winuhid(self):
+        if self.hid_installed: self.uninstall_winuhid()
+        else: self.install_winuhid()
+    def toggle_vb_cable(self):
+        if self.vb_installed: self.uninstall_vb_cable()
+        else: self.install_vb_cable()
+    def install_winuhid(self):
+        def run():
+            try:
+                import setup_services as ss
+                message=ss.winuhid_install(progress=self.bridge.config_status.emit)
+            except Exception as e: message='WinUHid 安装未完成：'+str(e)
+            self.bridge.config_status.emit(message);self.refresh_drivers()
+        threading.Thread(target=run,daemon=True).start()
+    def uninstall_winuhid(self):
+        if QMessageBox.question(self,'卸载 WinUHid','将移除 WinUHid 虚拟键盘驱动，需要管理员授权。继续吗？')!=QMessageBox.Yes:return
+        def run():
+            try:
+                import setup_services as ss
+                message=ss.winuhid_uninstall(self.bridge.config_status.emit)
+            except Exception as e: message='WinUHid 卸载未完成：'+str(e)
+            self.bridge.config_status.emit(message);self.refresh_drivers()
+        threading.Thread(target=run,daemon=True).start()
+    def install_vb_cable(self):
+        if QMessageBox.question(self,'安装 VB-CABLE','将从 VB-Audio 官网下载安装包并验证签名，随后打开安装程序，按提示完成安装并重启。继续吗？')!=QMessageBox.Yes:return
+        def run():
+            try:
+                import setup_services as ss
+                message=ss.vb_cable_install(self.bridge.config_status.emit)
+            except Exception as e: message='VB-CABLE 安装未完成：'+str(e)
+            self.bridge.config_status.emit(message);self.refresh_drivers()
+        threading.Thread(target=run,daemon=True).start()
+    def uninstall_vb_cable(self):
+        if QMessageBox.question(self,'卸载 VB-CABLE','将用官方程序静默卸载虚拟声卡，需要管理员授权。继续吗？')!=QMessageBox.Yes:return
+        def run():
+            try:
+                import setup_services as ss
+                message=ss.vb_cable_uninstall(self.bridge.config_status.emit)
+            except Exception as e: message='VB-CABLE 卸载未完成：'+str(e)
+            self.bridge.config_status.emit(message);self.refresh_drivers()
+        threading.Thread(target=run,daemon=True).start()
+    def export_config(self):
+        path,_=QFileDialog.getSaveFileName(self,'导出配置','daly-deck-config.json','JSON 文件 (*.json)')
+        if not path:return
+        try:
+            save(self.path,self.config)
+            Path(path).write_text(json.dumps(self.config,ensure_ascii=False,indent=2),encoding='utf-8')
+            self.log.append('配置已导出：'+path);self.bridge.config_status.emit('配置已导出：'+path)
+        except Exception as e: QMessageBox.warning(self,'导出失败',str(e))
+    def refresh_log(self):
+        try:
+            lines=self.log_path.read_text('utf-8',errors='replace').splitlines()[-200:]
+            value='\n'.join(lines)
+            if value!=self._log_cache:
+                self._log_cache=value;self.log_view.setPlainText(value)
+                self.log_view.verticalScrollBar().setValue(self.log_view.verticalScrollBar().maximum())
+        except FileNotFoundError:
+            if self._log_cache!='': self._log_cache='';self.log_view.setPlainText('暂无日志文件')
+        except Exception as e: self.log_view.setPlainText('日志读取失败：'+str(e))
+    def refresh_pairing(self):
+        self.pair_status.setText('蓝牙状态：正在检查…')
+        def run():
+            try:
+                from setup_services import paired_devices
+                devices=asyncio.run(paired_devices())
+                connected=[x[0] for x in devices if x[2]]
+                message='蓝牙已连接：'+('、'.join(connected) if connected else '没有检测到已连接的蓝牙设备')
+                try:
+                    from setup_services import connected_remote_battery
+                    battery=asyncio.run(connected_remote_battery(devices))
+                except Exception:
+                    logging.getLogger('daly.vibe').exception('读取系统电量失败')
+                    self.bridge.battery_status.emit('遥控器电量  ·  读取失败，稍后重试')
+                else:
+                    self.bridge.battery_status.emit('遥控器电量  ·  '+(str(battery)+'%' if battery is not None else '暂未读到电量'))
+            except Exception as e:
+                message='蓝牙状态：读取失败（'+str(e)+'）'
+                self.bridge.battery_status.emit('遥控器电量  ·  读取失败')
+            self.bridge.pairing_status.emit(message)
+        threading.Thread(target=run,daemon=True).start()
+    def toggle_service(self):
+        active=bool(self.vibe and self.vibe.tap and self.vibe.tap.is_alive()) or self.receiver.running or self.receiver.runtime.read()['state'] in ('retrying','connecting','stopping')
+        if active:self.disconnect_remote()
+        else:self.connect_remote()
+    def connect_remote(self):
+        logging.getLogger('daly.vibe').info('请求启动接收器')
+        if self.receiver.thread and self.receiver.thread.is_alive():
+            QMessageBox.information(self,'请先停止','原接收服务仍在运行，请先停止服务。');return
+        if self.vibe and self.vibe.tap and self.vibe.tap.is_alive():
+            self.ensure_voice();return
+        try:
+            from vibe_backend import Vibe
+            if self.listener:self.listener.stop()
+            self.listener=GlobalHotKeys({'<f8>':lambda:self.bridge.event.emit('__stop__',''),'<f9>':lambda:self.bridge.event.emit('__cancel__','')});self.listener.start()
+            if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release)
+            self.vibe.start_keys()
+            self.native_text='VibeMote 按键接收启动中，可能需要 Windows 授权'
+            self.ensure_voice()
+        except Exception as e:
+            logging.getLogger('daly.vibe').exception('接收器启动失败')
+            self.native_text='按键接收启动失败：'+str(e);self.log.append(self.native_text)
+    def ensure_voice(self):
+        """启动服务后自动检查语音是否已启动，没有就拉起。语音失败不影响按键。"""
+        if getattr(self,'_voice_starting',False):return
+        from vibe_backend import Vibe
+        if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release)
+        self._voice_starting=True
+        target=self.vibe
+        def run():
+            try:
+                from vibe_backend import Vibe
+                if self.vibe and self.vibe.voice and self.vibe.voice.is_alive():
+                    self.bridge.native_status.emit('VibeMote 语音已在运行');return
+                from setup_services import paired_devices
+                devices=asyncio.run(paired_devices())
+                matches=[x for x in devices if any(n in x[0].casefold() for n in ('chromecast','google tv','g9n9n'))]
+                matches.sort(key=lambda x:not x[2])
+                if not matches:
+                    self.bridge.native_status.emit('VibeMote 语音未启动：未找到已配对的 Chromecast Remote');return
+                if self.vibe is not target or target is None:return
+                address=matches[0][1]
+                if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release)
+                self.vibe.test_audio_callback=self.voice_test.feed
+                self.vibe.start_voice(address,self.config.get('extensions',{}).get('audio_output'))
+                self.bridge.native_status.emit('VibeMote 语音启动中（遥控器 '+address+'）')
+            except Exception as e:
+                self.bridge.native_status.emit('VibeMote 语音启动失败：'+str(e)+'（按键接收不受影响）')
+            finally:
+                self.bridge.voice_done.emit()
+        threading.Thread(target=run,daemon=True).start()
+    def restart_voice(self):
+        """切换音频端点后只重启语音线程，按键接收器不受影响。"""
+        def run():
+            try:
+                vibe=self.vibe
+                if vibe and vibe.voice:
+                    old=vibe.voice
+                    try: old.stop()
+                    except Exception: pass
+                    try: old.join(timeout=3)
+                    except Exception: pass
+                    vibe.voice=None
+                self.bridge.native_status.emit('音频端点已更新，正在重启 VibeMote 语音…')
+            except Exception as e:
+                self.bridge.native_status.emit('重启语音准备失败：'+str(e))
+            self.ensure_voice()
+        threading.Thread(target=run,daemon=True).start()
+    def disconnect_remote(self):
+        self.voice_key_up()
+        self.receiver.stop()
+        self._voice_starting=False
+        if self.vibe:self.vibe.stop();self.vibe=None
+        self.native_text='正在停止按键服务'
+    def setup_voice(self):
+        d=QWidget(); self.voice_page=d
+        scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(d);self.tabs.addTab(scroll,'语音')
+        box=QVBoxLayout(d);box.setContentsMargins(32,28,32,28);box.setSpacing(16)
+        brand=QLabel('遥控万象');brand.setObjectName('brand');box.addWidget(brand)
+        heading=QLabel('语音   音频通路与语音键');heading.setObjectName('heading');box.addWidget(heading)
+        columns=QHBoxLayout();columns.setSpacing(16);box.addLayout(columns)
+        audio_card=QFrame();audio_card.setObjectName('surface');audio=QVBoxLayout(audio_card);audio.setContentsMargins(18,18,18,18);audio.setSpacing(10);columns.addWidget(audio_card,1)
+        audio_heading=QLabel('音频端点');audio_heading.setObjectName('cardTitle');audio.addWidget(audio_heading)
+        remote_card=QFrame();remote_card.setObjectName('surface');remote_box=QVBoxLayout(remote_card);remote_box.setContentsMargins(18,18,18,18);remote_box.setSpacing(10);columns.addWidget(remote_card,1)
+        remote_heading=QLabel('遥控器语音');remote_heading.setObjectName('cardTitle');remote_box.addWidget(remote_heading)
+        endpoint_row=QHBoxLayout();audio.addLayout(endpoint_row)
+        endpoint_text=QVBoxLayout();endpoint_row.addLayout(endpoint_text,1)
+        endpoint_title=QLabel('语音写入端');endpoint_title.setObjectName('cardTitle');endpoint_text.addWidget(endpoint_title)
+        endpoint_hint=QLabel('真实设备自动加载 · 切换后自动重启语音');endpoint_hint.setObjectName('muted');endpoint_text.addWidget(endpoint_hint)
+        endpoint=QComboBox();endpoint.setMinimumWidth(260);endpoint_row.addWidget(endpoint)
+        audio_note=QLabel('虚拟声卡在「连接」页安装；输入法麦克风选标「输入法选这个」的 CABLE Output，切换端点会自动重启语音。');audio_note.setWordWrap(True);audio_note.setObjectName('muted');audio.addWidget(audio_note)
+        ep_summary=QLabel('正在读取系统音频端点…');ep_summary.setWordWrap(True);ep_summary.setObjectName('muted');audio.addWidget(ep_summary)
+        state=QLabel('语音服务随遥控器服务启动');state.setWordWrap(True);remote_box.addWidget(state)
+        ime_title=QLabel('输入法语音键配置');ime_title.setObjectName('section');remote_box.addWidget(ime_title)
+        ime_row=QHBoxLayout();remote_box.addLayout(ime_row)
+        self.ime_hotkey_label=QLabel(self.config.get('extensions',{}).get('ime_voice_hotkey') or DEFAULT_IME_VOICE_HOTKEY)
+        self.ime_hotkey_label.setStyleSheet('font-weight:700;color:#4e79ad;');ime_row.addWidget(self.ime_hotkey_label,1)
+        ime_button=QPushButton(' 录入快捷键');ime_button.setIcon(make_icon('mic','#4A8C96',15));ime_button.setIconSize(QSize(15,15))
+        ime_button.clicked.connect(self.record_ime_hotkey);ime_row.addWidget(ime_button)
+        ime_note=QLabel('遥控器麦克风键会按住这个快捷键；请和输入法里设置的语音键一致（默认 Win+H）。');ime_note.setWordWrap(True);ime_note.setObjectName('muted');remote_box.addWidget(ime_note)
+        def _vibe():
+            from vibe_backend import Vibe
+            if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release)
+            return self.vibe
+        def check_cable():
+            """直接把系统真实端点灌进下拉框，并标清 VB-CABLE 两端用途。"""
+            try:
+                rows,write_idx,read_idx=_vibe().system_endpoints()
+                installed=write_idx is not None and read_idx is not None
+                saved=self.config.get('extensions',{}).get('audio_output')
+                endpoint.blockSignals(True);endpoint.clear();endpoint.addItem('自动选择 VB-CABLE',None)
+                for r in rows:
+                    tags=[]
+                    if r['write']:tags.append('语音写入端')
+                    if r['read']:tags.append('输入法选这个')
+                    tail=' · '+'/'.join(tags) if tags else ''
+                    label='#%d · %s · %s · %s (%dch)%s' % (
+                        r['index'],r['direction'],r['name'],r['hostapi'],r['channels'],tail)
+                    endpoint.addItem(label,r)
+                found=0
+                if isinstance(saved,dict):
+                    for i in range(1,endpoint.count()):
+                        r=endpoint.itemData(i)
+                        if isinstance(r,dict) and r.get('writable') and r['name']==saved.get('name') and r['hostapi']==saved.get('hostapi'):
+                            found=i;break
+                endpoint.setCurrentIndex(found);endpoint.blockSignals(False)
+                def name_of(idx):
+                    if idx is None or idx<0 or idx>=len(rows):return '未找到'
+                    return rows[idx]['name']
+                status='虚拟声卡就绪' if installed else '虚拟声卡未就绪，请在「连接」页安装 VB-CABLE'
+                ep_summary.setText('%s · 系统共 %d 个端点 · 语音写入端：%s · 输入法读取端：%s' % (
+                    status,len(rows),name_of(write_idx),name_of(read_idx)))
+            except Exception as e:
+                ep_summary.setText('端点读取失败：'+str(e))
+        self._load_endpoints=check_cable
+        def save_endpoint(index):
+            data=endpoint.itemData(index)
+            ext=self.config.setdefault('extensions',{})
+            if data is None:
+                ext['audio_output']=None
+                note='已恢复自动选择 VB-CABLE；正在重启语音…'
+            elif not isinstance(data,dict) or not data.get('writable'):
+                audio_note.setText('这是输入法读取端，请在输入法麦克风里选它；语音写入端不变。');return
+            else:
+                ext['audio_output']={'name':data['name'],'hostapi':data['hostapi']}
+                note='已选择 %s · %s；正在重启语音…' % (data['name'],data['hostapi'])
+            try: save(self.path,self.config)
+            except Exception as e: audio_note.setText('保存失败：'+str(e));return
+            audio_note.setText(note);self.restart_voice()
+        endpoint.currentIndexChanged.connect(save_endpoint)
+        QTimer.singleShot(0,check_cable)
+        test_title=QLabel('录音测试');test_title.setObjectName('section');remote_box.addWidget(test_title)
+        self.voice_test_status=QLabel('按住遥控器语音键说话，松开结束');self.voice_test_status.setWordWrap(True);remote_box.addWidget(self.voice_test_status)
+        self.wave=QLabel('▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁');self.wave.setStyleSheet('font-size:24px;color:#4e79ad;');self.wave.setAlignment(Qt.AlignCenter);remote_box.addWidget(self.wave)
+        self.voice_play=QPushButton('▶  回放录音');self.voice_play.setEnabled(False);remote_box.addWidget(self.voice_play)
+        def play_test():
+            try:self.voice_test.play(self.bridge.playback_error.emit);self.voice_test_status.setText('正在通过系统默认扬声器回放')
+            except Exception as e:self.voice_test_status.setText('回放失败：'+str(e))
+        self.voice_play.clicked.connect(play_test);self.bridge.playback_error.connect(lambda msg:self.voice_test_status.setText('回放失败：'+msg))
+        wave_timer=QTimer(self);wave_timer.setInterval(90)
+        def update_wave():
+            level=self.voice_test.level if self.voice_test.recording else 0
+            chars='▁▂▃▄▅▆▇█';n=min(7,int(level*8));self.wave.setText(' '.join(chars[max(0,n-abs(5-i)//2)] for i in range(12)))
+        wave_timer.timeout.connect(update_wave);wave_timer.start();self._wave_timer=wave_timer
+        keybutton=QPushButton('尝试 VibeMote 按键接收');remote_box.addWidget(keybutton)
+        def start_vibe_keys():
+            if self.receiver.thread and self.receiver.thread.is_alive():state.setText('请先断开原接收器，待其完全停止后重试。');return
+            if QMessageBox.question(d,'按键接收需要授权','VibeMote 使用 Frida 向 Windows 蓝牙驱动宿主加载按键捕获组件，可能要求管理员授权并被安全软件拦截。\n\n此试验版不阻止系统原始按键，可能产生重复操作；先在空白窗口测试。是否启动？')!=QMessageBox.Yes:return
+            try:
+                from vibe_backend import Vibe
+                if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release)
+                if self.listener:self.listener.stop()
+                self.listener=GlobalHotKeys({'<f8>':lambda:self.bridge.event.emit('__stop__',''),'<f9>':lambda:self.bridge.event.emit('__cancel__','')});self.listener.start()
+                self.vibe.start_keys();state.setText('按键捕获启动中，请查看主页面日志。')
+            except Exception as e:state.setText('启动失败：'+str(e))
+        keybutton.clicked.connect(start_vibe_keys)
+        note=QLabel('录音仅保存在内存中，关闭程序后清除。回放使用 Windows 默认扬声器。');note.setWordWrap(True);remote_box.addWidget(note);remote_box.addStretch();audio.addStretch()
+        box.addStretch()
+    def select(self,k): self.key=k; self.refresh()
+    def action_for(self,key,gesture):
+        return binding_target(self.config,self.profile.currentText(),key,gesture)
+    def refresh(self,*args):
+        if self.profile.currentText() not in self.config['profiles']: return
+        self.remote.current=self.key;self.remote.update()
+        profile=self.profile.currentText()
+        for (key,g),button in self.row_buttons.items():
+            aid,inherited=binding_target(self.config,profile,key,g)
+            label=display_label(self.config,aid)
+            button.setText(('↳ ' if inherited and aid!='none' else '')+label)
+            button.setToolTip(('继承全局 · ' if inherited else '')+label)
+    def open_editor(self,key,gesture):
+        """编辑一个键位：可添加多个动作，按遥控器时按顺序立即执行。"""
+        self.key=key;self.gesture=gesture;self.refresh()
+        d=QDialog(self);self.editor=d;d.setWindowTitle('编辑按键');d.resize(620,580)
+        box=QVBoxLayout(d);box.setContentsMargins(24,22,24,20);box.setSpacing(10)
+        title=QLabel('编辑：'+LABELS[KEYS.index(key)]);title.setObjectName('heading');box.addWidget(title)
+        profile=self.profile.currentText()
+        top=QHBoxLayout();box.addLayout(top)
+        top.addWidget(QLabel('按键方式'))
+        gestures=QComboBox();gestures.addItems([GESTURE_LABELS[g] for g in GESTURES]);gestures.setCurrentIndex(GESTURES.index(gesture));top.addWidget(gestures,1)
+
+        # 旧配置也补齐系统控制动作，保证「添加 系统控制」随时可用。
+        for aid,action in system_actions().items():
+            self.config['actions'].setdefault(aid,action)
+        def actions_for(target):
+            aid,inherited=binding_target(self.config,profile,key,target)
+            if inherited or not aid or aid=='none':return []
+            a=self.config['actions'].get(aid,{})
+            return list(a.get('actions',[])) if a.get('type')=='sequence' else [aid]
+        def seq_aid_for(target):
+            aid,inherited=binding_target(self.config,profile,key,target)
+            if inherited or self.config['actions'].get(aid,{}).get('type')!='sequence':return None
+            return aid
+
+        editor_actions=actions_for(gesture)
+        created=[]   # 本次新建、尚未保存的动作；取消时丢弃，不污染配置
+
+        box.addWidget(QLabel('动作列表 · 按遥控器时按顺序立即执行'))
+        self.action_list=QListWidget();self.action_list.setMinimumHeight(160)
+        self.action_list.setStyleSheet('QListWidget::item{padding:7px 8px;border-bottom:1px solid #eef0ec;}')
+        box.addWidget(self.action_list,1)
+        def redraw():
+            self.action_list.clear()
+            if not editor_actions:
+                item=QListWidgetItem('（还没有动作，点下方按钮添加）');item.setFlags(Qt.NoItemFlags)
+                self.action_list.addItem(item);return
+            for i,aid in enumerate(editor_actions,1):
+                self.action_list.addItem('%d.  %s'%(i,display_label(self.config,aid)))
+        def add_action(aid):
+            if aid and aid in self.config['actions']:
+                editor_actions.append(aid);redraw()
+        def move_selected(delta):
+            row=self.action_list.currentRow();target=row+delta
+            if row<0 or target<0 or target>=len(editor_actions):return
+            editor_actions[row],editor_actions[target]=editor_actions[target],editor_actions[row]
+            redraw();self.action_list.setCurrentRow(target)
+        def remove_selected():
+            row=self.action_list.currentRow()
+            if 0<=row<len(editor_actions):editor_actions.pop(row);redraw()
+        tools=QHBoxLayout();box.addLayout(tools)
+        up=QPushButton('↑ 上移');up.clicked.connect(lambda checked=False:move_selected(-1));tools.addWidget(up)
+        down=QPushButton('↓ 下移');down.clicked.connect(lambda checked=False:move_selected(1));tools.addWidget(down)
+        remove=QPushButton('移除');remove.clicked.connect(remove_selected);tools.addWidget(remove)
+        clear=QPushButton('清空');clear.clicked.connect(lambda checked=False:(editor_actions.clear(),redraw()));tools.addWidget(clear)
+        tools.addStretch()
+
+        add_row=QHBoxLayout();box.addLayout(add_row)
+        add_app_btn=QPushButton('+ 添加 打开应用');add_app_btn.setObjectName('primary');add_row.addWidget(add_app_btn)
+        add_sys_btn=QPushButton('+ 添加 系统控制');add_row.addWidget(add_sys_btn)
+        add_rec_btn=QPushButton('+ 添加 录制鼠标和键盘');add_row.addWidget(add_rec_btn)
+
+        def add_app_action():
+            # 只做一件事：从运行中的应用里选一个，添加后按遥控器键直接切到它。
+            # 不再分「第一步选应用 / 第二步选操作」，也不再带微信草稿等二级选项。
+            picker=AppPickerDialog(d)
+            if picker.exec()!=QDialog.Accepted or not picker.selected:return
+            path=picker.selected
+            if not Path(path).is_file():
+                QMessageBox.warning(d,'选择应用','该进程没有可用的程序文件，请换一个。');return
+            action={'type':'launch','label':'切换到 '+Path(path).stem,'value':path,
+                    'pid':picker.selected_pid,'confirm':False}
+            aid='custom_'+uuid.uuid4().hex;self.config['actions'][aid]=action;created.append(aid)
+            add_action(aid)
+        add_app_btn.clicked.connect(add_app_action)
+
+        def add_system_action():
+            dialog=QDialog(d);dialog.setWindowTitle('添加系统控制');dialog.resize(420,500)
+            layout=QVBoxLayout(dialog);layout.setContentsMargins(18,16,18,16);layout.setSpacing(8)
+            tip=QLabel('勾选要加入的系统控制动作，可一次选多个；鼠标悬停可看快捷键。');tip.setObjectName('muted');tip.setWordWrap(True);layout.addWidget(tip)
+            lw=QListWidget();lw.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            lw.setStyleSheet('QListWidget::item{padding:6px 8px;border-bottom:1px solid #eef0ec;}')
+            for aid,label,value in SYSTEM_CONTROLS:
+                item=QListWidgetItem(label);item.setToolTip('快捷键：'+value)
+                item.setFlags(item.flags()|Qt.ItemIsUserCheckable)
+                item.setCheckState(Qt.Unchecked);item.setData(Qt.UserRole,aid);lw.addItem(item)
+            layout.addWidget(lw,1)
+            btns=QHBoxLayout();layout.addLayout(btns);btns.addStretch()
+            cancel=QPushButton('取消');cancel.clicked.connect(dialog.reject);btns.addWidget(cancel)
+            ok=QPushButton('添加');ok.setObjectName('primary');btns.addWidget(ok)
+            def commit():
+                picked=[lw.item(i).data(Qt.UserRole) for i in range(lw.count())
+                        if lw.item(i).checkState()==Qt.Checked]
+                if not picked:QMessageBox.information(dialog,'系统控制','请先勾选至少一个动作。');return
+                for aid in picked:add_action(aid)
+                dialog.accept()
+            ok.clicked.connect(commit);dialog.exec()
+        add_sys_btn.clicked.connect(add_system_action)
+
+        def add_recording():
+            self._record_add=add_action;self._record_created=created
+            self.start_recording()
+            # 点「添加录制」后立刻收进托盘，别挡住要录的目标窗口。
+            if self.recording and self.recording!='waiting':
+                self._minimize_for_recording()
+        add_rec_btn.clicked.connect(add_recording)
+
+        lib_row=QHBoxLayout();box.addLayout(lib_row)
+        lib=QComboBox();lib.addItem('从动作库添加已有动作…',None)
+        for aid,a in self.config['actions'].items():
+            if a.get('type') in ('menu','sequence'):continue
+            lib.addItem(display_label(self.config,aid),aid)
+        lib_row.addWidget(lib,1)
+        lib_add=QPushButton('添加');lib_add.clicked.connect(lambda checked=False:add_action(lib.currentData()));lib_row.addWidget(lib_add)
+
+        hint=QLabel('场景未单独设置时自动继承全局；清空列表即可恢复继承。添加打开应用直接从运行中的应用里选一步完成；点「添加录制」后工具自动最小化到托盘，按 F8 结束并自动恢复窗口；列表里的动作按遥控器时按顺序立即执行，无需等待。')
+        hint.setObjectName('muted');hint.setWordWrap(True);box.addWidget(hint)
+        buttons=QHBoxLayout();box.addLayout(buttons)
+        cancel=QPushButton('取消');cancel.clicked.connect(d.reject);buttons.addWidget(cancel);buttons.addStretch()
+        done=QPushButton('保存');done.setObjectName('primary');buttons.addWidget(done)
+        def change_gesture(index):
+            self.gesture=GESTURES[index];editor_actions[:]=actions_for(self.gesture);redraw()
+        gestures.currentIndexChanged.connect(change_gesture)
+        def apply():
+            target=GESTURES[gestures.currentIndex()];old_seq=seq_aid_for(target)
+            try:
+                if not editor_actions:
+                    set_binding(self.config,profile,key,target,None)
+                elif len(editor_actions)==1:
+                    set_binding(self.config,profile,key,target,editor_actions[0])
+                else:
+                    aid=old_seq or ('seq_'+uuid.uuid4().hex)
+                    self.config['actions'][aid]={'type':'sequence','label':'组合动作',
+                                                 'actions':list(editor_actions),'confirm':False}
+                    set_binding(self.config,profile,key,target,aid)
+                if old_seq and len(editor_actions)<2:
+                    self.config['actions'].pop(old_seq,None)
+                save(self.path,self.config)
+            except Exception as e:
+                QMessageBox.warning(d,'保存失败',str(e));return
+            created.clear()
+            self.log.append('键位已保存（%d 个动作）'%len(editor_actions));self.refresh();d.accept()
+        done.clicked.connect(apply);redraw();d.exec()
+        self.editor=None;self._record_add=None;self._record_created=None
+        # 没按 F8 就关掉编辑器：丢弃这次没结束的录制，避免之后意外写入绑定。
+        if self.recording and self.recording!='waiting':
+            try:self.recording.stop()
+            except Exception:pass
+            self.recording=None;self.log.append('编辑器已关闭，未结束的录制已丢弃')
+        for aid in created:self.config['actions'].pop(aid,None)
+        self.refresh()
+    def dispatch(self,key,g):
+        if key=='__stop__': self.stop_recording(); return
+        if key=='__cancel__': self.cancel_play.set(); self.log.append('已请求停止回放'); return
+        if self.recording or self.playing: return
+        if self.in_key_test():
+            self.log.append('测试按键：'+LABELS[KEYS.index(key)] if key in KEYS else '测试按键：'+key);return
+        self.log.append(f'收到：{key} / {g}')
+        _,action=resolve(self.config,self.process,key,g); self.execute(action)
+    def execute(self,aid):
+        a=self.config['actions'].get(aid)
+        if not a:return
+        typ=a['type']
+        if typ=='sequence':
+            # 组合动作按列表顺序立即执行，不弹确认、不等待。
+            for sub in a.get('actions',[]): self.execute(sub)
+            return
+        if typ in ('remote_voice','none'): return
+        try:
+            if typ=='macro':
+                if self.playing: return
+                app_path=a.get('app_path')
+                if app_path:
+                    try:open_process_app(app_path,a.get('pid'))
+                    except Exception as e:QMessageBox.warning(self,'打开应用失败',str(e));return
+                self.cancel_play.clear(); self.playing=True; self.log.append('正在立即回放，F9 可停止')
+                def run():
+                    try:replay(a['events'],self.cancel_play)
+                    finally: self.playing=False
+                threading.Thread(target=run,daemon=True).start(); return
+            if typ=='menu': self.showNormal(); self.raise_(); self.activateWindow()
+            elif typ=='draft': self.draft()
+            elif typ=='wechat_draft':
+                open_process_app(a['value'],a.get('pid'))
+                self.draft(a['contact'],a['message'])
+            elif typ=='url': webbrowser.open(a['value'])
+            elif typ=='launch':
+                if a.get('args') and not process_running(a['value'],a.get('pid')):
+                    subprocess.Popen([a['value'],*a['args']],shell=False)
+                else:
+                    result=open_process_app(a['value'],a.get('pid'))
+                    if result=='activated': self.log.append('已切到已打开的应用窗口：'+Path(a['value']).name)
+                    elif result=='running_no_window': self.log.append('应用在运行但没有可激活窗口，请手动切到它')
+                    else: self.log.append('应用未运行，已启动：'+Path(a['value']).name)
+            elif typ=='hotkey': self.send_keys(a['value'])
+        except Exception as e: QMessageBox.warning(self,'动作失败',str(e))
+    def ensure_record_hotkeys(self):
+        """录制不依赖服务是否启动：F8 结束、F9 中止回放必须始终可用。"""
+        if self.listener is not None:return
+        try:
+            self.listener=GlobalHotKeys({'<f8>':lambda:self.bridge.event.emit('__stop__',''),
+                                        '<f9>':lambda:self.bridge.event.emit('__cancel__','')})
+            self.listener.start()
+        except Exception as e:self.log.append('F8/F9 热键注册失败：'+str(e))
+    def start_recording(self):
+        if self.recording or self.playing: return
+        if getattr(self,'record_app_path',None):
+            try:open_process_app(self.record_app_path,getattr(self,'record_app_pid',None))
+            except Exception as e:
+                self.record_app_path=None;QMessageBox.warning(self,'打开应用失败',str(e));return
+        key=self.key; gesture=self.gesture; profile=self.profile.currentText()
+        self.record_target=(profile,key,gesture)
+        self.ensure_record_hotkeys()
+        # 立即开始：不弹确认、不等待 3 秒，按 F8 结束。
+        self.recording=Recorder(); self.recording.start()
+        self.log.append('正在录制，按 F8 结束并保存（请勿输入密码或进行支付）')
+    def begin_recording(self):
+        """兼容旧的延迟入口；现在录制在 start_recording 里立即开始。"""
+        if self.recording=='waiting':
+            self.recording=Recorder(); self.recording.start(); self.log.append('正在录制，按 F8 结束')
+    def stop_recording(self):
+        if not self.recording: return
+        # F8 结束录制：先把主窗口和编辑器从托盘恢复，命名框才有可见的父窗口。
+        self.restore_window()
+        if self.recording=='waiting': self.recording=None; self.log.append('已取消录制'); return
+        rec=self.recording; self.recording=None; events=rec.stop()
+        app_path=getattr(self,'record_app_path',None);self.record_app_path=None
+        if not events: self.log.append('没有录到操作'); return
+        parent=self.editor or self
+        name,ok=QInputDialog.getText(parent,'保存录制',f'录制了 {len(events)} 个事件。请为动作命名：',QLineEdit.Normal,'录制动作')
+        if not ok or not name.strip(): self.log.append('已放弃录制'); return
+        aid='macro_'+uuid.uuid4().hex
+        self.config['actions'][aid]={'type':'macro','label':name.strip(),'events':events,'confirm':False}
+        if app_path:self.config['actions'][aid]['app_path']=app_path
+        callback=getattr(self,'_record_add',None)
+        if callback:
+            # 从编辑器发起：追加到动作列表，等点「保存」一起写盘，不直接绑定、不关闭编辑器。
+            callback(aid)
+            created=getattr(self,'_record_created',None)
+            if created is not None:created.append(aid)
+            self._record_add=None;self._record_created=None
+            self.refresh();self.log.append('已把录制动作加入列表：'+name.strip());return
+        profile,key,gesture=self.record_target; set_binding(self.config,profile,key,gesture,aid)
+        try: save(self.path,self.config)
+        except Exception as e:
+            QMessageBox.warning(self,'保存失败',str(e));return
+        self.refresh(); self.log.append('已保存并绑定录制动作：'+name.strip())
+    def send_keys(self,value):
+        tokens=hotkey_tokens(value)
+        if self.inject_mode()=='winuhid' and winuhid_ready(tokens):
+            try:
+                winuhid_send('key_tap',tokens);self.log.append('已通过 WinUHid 注入：'+value);return
+            except Exception as e:
+                self.log.append('WinUHid 注入失败，已回退 SendInput：'+str(e))
+        try:
+            keys=HotKey.parse(value); c=Controller()
+            for k in keys:c.press(k)
+            for k in reversed(keys):c.release(k)
+        except Exception as e:self.log.append(str(e))
+    def guide(self):
+        QMessageBox.information(self,'使用指南','① 在 Windows 蓝牙设置配对 Chromecast Remote；连接页确认注入方法为 SendInput（默认，WinUHid 可选）。\n\n② 在「连接」页装 VB-CABLE、语音页录入和输入法一致的语音键；点“启动服务”后按遥控器麦克风键即可用遥控器麦克风说话。\n\n③ 到按键页点击动作格编辑，一个键可添加多个动作（打开应用 / 系统控制 / 录制鼠标键盘），按遥控器时按顺序立即执行。添加打开应用直接从运行中的应用里选一步完成；点「添加 录制鼠标和键盘」后工具自动最小化到托盘，按 F8 结束、命名保存并自动恢复窗口；回放按 F9 可停止。\n\n按键捕获依赖蓝牙 ETW 设置，失败时运行 fix_capture.py。')
+    def draft(self,contact_value=None,message_value=None):
+        d=QDialog(self); d.setWindowTitle('微信联系人与草稿预览'); box=QVBoxLayout(d)
+        contact=QComboBox(); contact.setEditable(True); contact.addItems(self.config['contacts']);
+        if contact_value is not None:contact.setEditText(contact_value)
+        box.addWidget(contact)
+        text=QTextEdit(); text.setPlaceholderText('输入草稿；可在此使用 Win+H 或 MoteDeck 语音输入');
+        if message_value is not None:text.setPlainText(message_value)
+        box.addWidget(text)
+        box.addWidget(QLabel('不会读取微信通讯录或自动发送。核对后复制，去微信搜索联系人并粘贴，最后手动发送。'))
+        def copy():
+            if text.toPlainText().strip() and QMessageBox.question(d,'核对联系人与正文',contact.currentText()+'\n\n'+text.toPlainText())==QMessageBox.Yes:
+                QApplication.clipboard().setText(text.toPlainText()); d.accept()
+        b=QPushButton('确认草稿并复制'); b.clicked.connect(copy); box.addWidget(b); d.resize(520,380); d.exec()
+    def edit_config(self):
+        d=QDialog(self); d.setWindowTitle('高级配置 · 动作库 / 场景 / 联系人'); box=QVBoxLayout(d)
+        hint=QLabel('保存前会完整校验；配置会自动备份为 config.json.bak。');hint.setObjectName('muted');box.addWidget(hint)
+        editor=QTextEdit(); editor.setPlainText(json.dumps(self.config,ensure_ascii=False,indent=2)); box.addWidget(editor)
+        def commit():
+            try:
+                c=migrate(validate(json.loads(editor.toPlainText())))
+                save(self.path,c); self.config=c
+                self.profile.clear(); self.profile.addItems(c['profiles'])
+                self.refresh(); d.accept()
+            except Exception as e: QMessageBox.warning(d,'配置错误',str(e))
+        b=QPushButton('验证并保存');b.setObjectName('primary'); b.clicked.connect(commit); box.addWidget(b); d.resize(680,560); d.exec()
+
+if __name__=='__main__':
+    handler=RotatingFileHandler(Path(__file__).with_name('daly-connection.log'),maxBytes=512000,backupCount=2,encoding='utf-8');handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
+    for name in ('daly.remote','daly.supervisor','daly.vibe','motedeck'):
+        logger=logging.getLogger(name);logger.setLevel(logging.INFO);logger.addHandler(handler)
+    app=QApplication(sys.argv); app.setStyle('Fusion'); smoke='--smoke' in sys.argv
+    w=Window(smoke); w.show()
+    if not smoke:
+        logging.getLogger('daly.vibe').info('程序启动：已安排自动启动按键接收')
+        QTimer.singleShot(1000,w.connect_remote)
+    if w.config_error and not smoke:
+        QMessageBox.warning(w,'配置读取失败','已临时使用默认配置，原文件未被覆盖。请检查 config.json 或在“高级配置”中修正：\n\n'+w.config_error[:300])
+    if smoke: QTimer.singleShot(800,app.quit)
+    sys.exit(app.exec())

@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.py[cod]
+config.json
+config.json.bak
+daly-deck-config.json
+*-runtime-status.json
+*.log
+*.log.*
+.driver-cache/
+*.zip
+winuhid/*.dll
+winuhid/*.cat
+winuhid/*.cer
+winuhid/*.inf
+集成进度.md
+VERIFICATION.md
+启动 Daly Deck.vbs
