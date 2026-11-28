@@ -92,6 +92,23 @@ class TestImmediateExecution(unittest.TestCase):
             timer.assert_not_called()
         self.assertEqual(self.sent, ['a', 'b', 'c'])
 
+    def test_sequence_waits_for_recording_before_next_action(self):
+        import threading, time
+        started=threading.Event();finish=threading.Event()
+        self.w.config['actions']['m']={'type':'macro','label':'录制','events':[]}
+        self.w.config['actions']['h']={'type':'hotkey','label':'后续','value':'after'}
+        self.w.config['actions']['seqwait']={'type':'sequence','label':'组合','actions':['m','h']}
+        def replay(_events,_cancel):started.set();finish.wait(2)
+        with patch('app.replay',side_effect=replay):
+            try:
+                self.w.execute('seqwait');self.assertTrue(started.wait(1));self.assertEqual(self.sent,[])
+                finish.set()
+                deadline=time.monotonic()+2
+                while not self.sent and time.monotonic()<deadline:
+                    _app.processEvents();time.sleep(.01)
+                self.assertEqual(self.sent,['after'])
+            finally:finish.set()
+
     def test_hotkey_with_confirm_flag_still_runs_immediately(self):
         self.w.config['actions']['h'] = {'type': 'hotkey', 'value': '<ctrl>+c',
                                          'confirm': True, 'label': '测试'}

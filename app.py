@@ -25,6 +25,7 @@ class Bridge(QObject):
     voice_released=Signal()
     playback_error=Signal(str)
     voice_done=Signal()
+    macro_finished=Signal(str)
 
 APP_STYLE = """
 QMainWindow,QDialog {background:#f3f5f9;color:#202b40;}
@@ -564,6 +565,9 @@ class Window(QMainWindow):
         self.process=''; self.listener=None; self._voice_hold=None
         self.bridge=Bridge(); self.bridge.event.connect(self.dispatch); self.bridge.native_status.connect(self.native_status)
         self.bridge.voice_done.connect(lambda:setattr(self,'_voice_starting',False))
+        self.bridge.macro_finished.connect(self._macro_finished)
+        self._sequence_queue=None
+        self._sequence_waiting=False
         self.bridge.voice_pressed.connect(self.voice_key_down)
         self.bridge.voice_released.connect(self.voice_key_up)
         from native_remote import Receiver
@@ -1242,7 +1246,7 @@ class Window(QMainWindow):
         editor_actions=actions_for(gesture)
         created=[]   # 本次新建、尚未保存的动作；取消时丢弃，不污染配置
 
-        box.addWidget(QLabel('动作列表 · 按遥控器时按顺序立即执行'))
+        box.addWidget(QLabel('动作列表 · 按顺序执行，录制结束后继续下一步'))
         self.action_list=QListWidget();self.action_list.setMinimumHeight(160)
         self.action_list.setStyleSheet('QListWidget::item{padding:7px 8px;border-bottom:1px solid #eef0ec;}')
         box.addWidget(self.action_list,1)
@@ -1329,7 +1333,7 @@ class Window(QMainWindow):
         lib_row.addWidget(lib,1)
         lib_add=QPushButton('添加');lib_add.clicked.connect(lambda checked=False:add_action(lib.currentData()));lib_row.addWidget(lib_add)
 
-        hint=QLabel('场景未单独设置时自动继承全局；清空列表即可恢复继承。添加打开应用直接从运行中的应用里选一步完成；点「添加录制」后工具自动最小化到托盘，按 F8 结束并自动恢复窗口；列表里的动作按遥控器时按顺序立即执行，无需等待。')
+        hint=QLabel('场景未单独设置时自动继承全局；清空列表即可恢复继承。添加打开应用直接从运行中的应用里选一步完成；点「添加录制」后工具自动最小化到托盘，按 F8 结束并自动恢复窗口；列表里的动作按顺序执行；录制回放结束后继续下一步。')
         hint.setObjectName('muted');hint.setWordWrap(True);box.addWidget(hint)
         buttons=QHBoxLayout();box.addLayout(buttons)
         cancel=QPushButton('取消');cancel.clicked.connect(d.reject);buttons.addWidget(cancel);buttons.addStretch()
@@ -1367,19 +1371,47 @@ class Window(QMainWindow):
         self.refresh()
     def dispatch(self,key,g):
         if key=='__stop__': self.stop_recording(); return
-        if key=='__cancel__': self.cancel_play.set(); self.log.append('已请求停止回放'); return
-        if self.recording or self.playing: return
+        if key=='__cancel__': self.cancel_play.set(); self._sequence_queue=None; self._sequence_waiting=False; self.log.append('已停止后续动作'); return
+        if self.recording or self.playing or self._sequence_queue is not None: return
         if self.in_key_test():
             self.log.append('测试按键：'+LABELS[KEYS.index(key)] if key in KEYS else '测试按键：'+key);return
         self.log.append(f'收到：{key} / {g}')
         _,action=resolve(self.config,self.process,key,g); self.execute(action)
+    def _macro_finished(self,error):
+        self.playing=False
+        if error:
+            self._sequence_queue=None;self.log.append('回放失败，已停止后续动作：'+error);return
+        if self.cancel_play.is_set():self._sequence_queue=None;return
+        if self._sequence_queue is not None:self._sequence_next()
+    def _sequence_next(self):
+        if self._sequence_queue is None:return
+        if self.cancel_play.is_set() or not self._sequence_queue:
+            self._sequence_queue=None;return
+        aid=self._sequence_queue.pop(0)
+        action=self.config['actions'].get(aid,{})
+        self.execute(aid)
+        if action.get('type')=='macro' and self.playing:return
+        if action.get('type')=='launch':
+            import time
+            deadline=time.monotonic()+15
+            target=Path(action.get('value','')).name.casefold()
+            def wait_window():
+                if self._sequence_queue is None:return
+                if self.cancel_play.is_set():self._sequence_queue=None;return
+                if foreground().casefold()==target:
+                    self._sequence_next();return
+                if time.monotonic()>=deadline:
+                    self.log.append('未能切换到目标应用，已停止后续动作');self._sequence_queue=None;return
+                QTimer.singleShot(200,wait_window)
+            wait_window();return
+        self._sequence_next()
     def execute(self,aid):
         a=self.config['actions'].get(aid)
         if not a:return
         typ=a['type']
         if typ=='sequence':
-            # 组合动作按列表顺序立即执行，不弹确认、不等待。
-            for sub in a.get('actions',[]): self.execute(sub)
+            if self._sequence_queue is not None:return
+            self.cancel_play.clear();self._sequence_queue=list(a.get('actions',[]));self._sequence_next()
             return
         if typ in ('remote_voice','none'): return
         try:
@@ -1391,8 +1423,10 @@ class Window(QMainWindow):
                     except Exception as e:QMessageBox.warning(self,'打开应用失败',str(e));return
                 self.cancel_play.clear(); self.playing=True; self.log.append('正在立即回放，F9 可停止')
                 def run():
+                    error=''
                     try:replay(a['events'],self.cancel_play)
-                    finally: self.playing=False
+                    except Exception as e:error=str(e)
+                    self.bridge.macro_finished.emit(error)
                 threading.Thread(target=run,daemon=True).start(); return
             if typ=='menu': self.showNormal(); self.raise_(); self.activateWindow()
             elif typ=='draft': self.draft()
