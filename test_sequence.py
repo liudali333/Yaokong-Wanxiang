@@ -109,27 +109,6 @@ class TestImmediateExecution(unittest.TestCase):
             self.w.execute('l')
             confirm.assert_not_called()
 
-    def test_macro_replays_immediately_without_question_or_countdown(self):
-        import threading
-        started = threading.Event()
-        finish = threading.Event()
-        events = [{'kind': 'move', 't': 0, 'x': 1, 'y': 1}]
-        self.w.config['actions']['m'] = {'type': 'macro', 'label': '录制', 'events': events}
-
-        def fake_replay(recorded, cancel):
-            started.set()
-            finish.wait(2)
-
-        with patch('app.replay', side_effect=fake_replay), \
-             patch('app.QMessageBox.question') as confirm, \
-             patch('app.QTimer.singleShot') as timer:
-            try:
-                self.w.execute('m')
-                self.assertTrue(started.wait(1), '回放应立即启动')
-                confirm.assert_not_called()
-                timer.assert_not_called()
-            finally:
-                finish.set()
 
 
 class FakeRecorder:

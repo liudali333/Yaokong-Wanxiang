@@ -4,6 +4,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from supervisor import (RETRY_DELAYS, RuntimeStatus, Supervisor, is_recoverable,
@@ -186,7 +187,7 @@ class TestDriverPackages(unittest.TestCase):
     def test_bundled_winuhid_package_complete(self):
         import setup_services as ss
         package = ss.bundled_package()
-        self.assertIsNotNone(package, '项目应内置完整 WinUHid 驱动包')
+        if package is None:self.skipTest('公开仓库不附带可选 WinUHid 驱动包')
         for name in ('WinUHidDriver.inf', 'WinUHidDriver.cat',
                      'WinUHidDriver.dll', 'WinUHidCertificate.cer'):
             self.assertTrue((Path(package) / name).is_file(), name)
@@ -200,9 +201,28 @@ class TestDriverPackages(unittest.TestCase):
         state = ss.winuhid_state()
         for key in ('installed', 'installer', 'package', 'missing'):
             self.assertIn(key, state)
-        self.assertTrue(state['installer'], '内置包就绪，installer 应为 True')
-        self.assertEqual(state['missing'], ())
+        if ss.bundled_package() is not None:
+            self.assertTrue(state['installer'])
+            self.assertEqual(state['missing'], ())
 
+
+class ReviewRegression(unittest.TestCase):
+    def test_cleanup_failure_stops_retry(self):
+        attempts=[]; messages=[]
+        def connect(): attempts.append(1); return 'capture_failed'
+        def cleanup(): raise RuntimeError('not stopped')
+        with tempfile.TemporaryDirectory() as folder:
+            status=RuntimeStatus(Path(folder)/'state.json')
+            supervisor=Supervisor(connect,cleanup,status=status,notify=messages.append,sleep=lambda _:False)
+            supervisor.run()
+            self.assertEqual(len(attempts),1)
+            self.assertEqual(status.read()['state'],'failed')
+            self.assertEqual(status.read()['reason'],'cleanup_failed')
+    def test_uninstall_does_not_start_installer_if_cache_missing(self):
+        import setup_services
+        with patch.object(setup_services,'_cached_installer',return_value=None), patch.object(setup_services,'download_installer') as download:
+            with self.assertRaises(RuntimeError):setup_services.vb_cable_uninstall()
+            download.assert_not_called()
 
 if __name__ == '__main__':
     unittest.main()
