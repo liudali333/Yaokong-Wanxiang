@@ -848,6 +848,8 @@ class VoiceRole(threading.Thread):
         self.frames = 0
         self.misses = 0
         self._session_frames = 0
+        self._session_bytes = 0
+        self._session_started = 0.0
         self._active = False
         self._cable_warned = False
         self._relay_warned = False
@@ -1327,6 +1329,7 @@ class VoiceRole(threading.Thread):
         def on_audio(_c, data: bytearray):
             self.frames += 1
             self._session_frames += 1
+            self._session_bytes += len(data)
             last_frame[0] = time.time()
             if self.sink:
                 try:
@@ -1343,7 +1346,7 @@ class VoiceRole(threading.Thread):
         self._emit("status", {"connected": True, "note": self.note})
         if ctl:
             try:
-                await client.write_gatt_char(ctl, bytes([0x0A, 0x00, 0x04, 0x00, 0x01]),
+                await client.write_gatt_char(ctl, bytes([0x0A, 0x01, 0x00, 0x00, 0x03, 0x03]),
                                              response=False)
             except Exception as e:
                 self._log(f"语音：GET_CAPS 发送失败（不影响收流）: {e}")
@@ -1385,6 +1388,9 @@ class VoiceRole(threading.Thread):
             self._active = True
             self.sessions += 1
             self._session_frames = 0
+            self._session_bytes = 0
+            self._session_started = time.monotonic()
+            if self.sink:self.sink.reset()
             self._emit("key", {"id": "voice", "down": True})
             self._log(f"语音：▼ 开始（第 {self.sessions} 次会话）")
             if self.voice.mode == "tap":
@@ -1396,13 +1402,23 @@ class VoiceRole(threading.Thread):
             self._emit("key", {"id": "voice", "down": False})
             self.voice.release()
             n = self._session_frames
-            self._log(f"语音：▲ 结束（本段 {n} 帧音频 ≈ {n / 62.5:.1f}s）")
+            elapsed=time.monotonic()-self._session_started
+            audio_seconds=self._session_bytes*2/SR_IN
+            self._log(f"语音：▲ 结束（按住 {elapsed:.1f}s，收到 {n} 个数据包、{self._session_bytes} 字节，解码约 {audio_seconds:.1f}s）")
+            if elapsed>1.5 and audio_seconds<elapsed*0.7:
+                self._log("语音：音频数据不足，请检查蓝牙适配器和连接；录音回放也会缺少这部分声音。")
             if n < 20:
                 # 按键通了、但遥控器没送音频 —— 这是另一类问题（没真正进录音态），
                 # 跟「语音键读不到」完全不是一回事，日志里必须分开说。
                 self._log("语音：⚠ 音频帧太少 —— 遥控器没在送音频（多半没真正进录音态）")
             elif self.sink is None:
                 self._log("语音：⚠ 音频出口还没就绪，这段没送出去（看护任务正在重试）")
+        elif b[0] == 0x0b:
+            self._log(f"语音：设备能力 {b.hex()}")
+        elif b[0] == 0x0a and len(b)>=7:
+            if self.sink:
+                self.sink.decoder.predictor=int.from_bytes(b[4:6],"big",signed=True)
+                self.sink.decoder.index=min(88,b[6])
         elif b[0] not in (0x00,):
             # 既不是"开始说话"(0x04) 也不是"结束"(0x00)：把原始字节打出来。
             # 遥控器换过固件/重新配对之后，通知里的操作码**有可能不一样** ——
