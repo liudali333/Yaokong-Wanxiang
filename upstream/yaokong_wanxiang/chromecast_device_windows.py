@@ -58,6 +58,10 @@ class SelectedDevice:
         self.enumerated = threading.Event()
         self.ids = set()
         self.watcher = self.device = None
+        self.device_id = ""
+        # 语音单独持有一个 BluetoothLEDevice：开机时主设备对象可能是半连接状态，
+        # 语音失败后换掉它重试，不能因此打断 HID 抓包用的主对象。
+        self.voice_device = None
         self.tokens = []
         self.voice_service = self.voice_tx = None
         self.voice_attributes = {}
@@ -68,6 +72,8 @@ class SelectedDevice:
         self._voice_tokens = []
         self._voice_subscribed = []
         self._voice_open = False
+        self.voice_notifications = 0
+        self.voice_notification_bytes = 0
 
     async def _resolve_input(self):
         # The worker owns the existing 20-second startup deadline and continues
@@ -110,20 +116,31 @@ class SelectedDevice:
         self.radio = hashlib.sha256(b"RemoteMic radio v1\0" + next(iter(self.ids)).encode("utf-8")).hexdigest()
         selector = BluetoothLEDevice.get_device_selector_from_pairing_state(True)
         infos = await DeviceInformation.find_all_async_aqs_filter_and_additional_properties(selector, ["System.Devices.Aep.ContainerId"])
-        selected = []
+        selected = {}
         for info in infos:
             try:
                 if remote_selection.candidate_key(info) == self.entity:
-                    selected.append(info)
+                    selected.setdefault(str(info.id), info)
             except remote_selection.SelectionError:
                 continue
-        if len(selected) != 1 or selected[0].name.strip().casefold() != "chromecast remote":
+        if not selected:
+            raise PipeError("device_not_found")
+        if len(selected) != 1:
+            raise PipeError("device_ambiguous")
+        info = next(iter(selected.values()))
+        name = (info.name or "").strip().casefold()
+        # Win10 上休眠的 BLE 设备经常读不到名字；身份已由 ContainerId 唯一确认，
+        # 名字为空不再判失败，只有明确是别的名字才拒绝。
+        if name and name != "chromecast remote":
             raise PipeError("source_unconfirmed")
         if require_input:
             self.attribute = await self._resolve_input()
-        self.device = await BluetoothLEDevice.from_id_async(selected[0].id)
-        if self.device is None or self.device.device_id != selected[0].id:
-            raise PipeError("source_unconfirmed")
+        self.device = await BluetoothLEDevice.from_id_async(info.id)
+        if self.device is None:
+            raise PipeError("device_open_failed")
+        if self.device.device_id.strip().casefold() != str(info.id).strip().casefold():
+            raise PipeError("device_open_failed")
+        self.device_id = str(info.id)
         if self.changed.is_set():
             raise PipeError("radio_ambiguous")
 
@@ -136,14 +153,26 @@ class SelectedDevice:
             service.close()
         return int(result.status) == 0, len(services)
 
-    async def open_voice(self, *, direct=False):
+    async def _voice_ble_device(self):
+        """语音专用的设备对象；每次重置语音时一起丢弃，下一次重新取。"""
+        if self.voice_device is None:
+            from winrt.windows.devices.bluetooth import BluetoothLEDevice
+            if not self.device_id:
+                raise PipeError("source_unconfirmed")
+            self.voice_device = await BluetoothLEDevice.from_id_async(self.device_id)
+            if self.voice_device is None:
+                raise PipeError("source_unconfirmed")
+        return self.voice_device
+
+    async def open_voice(self, *, direct=False, discovery_timeout=5):
         self.voice_evidence = dict(step="service", status=-1, tx=-1, audio=-1, control=-1,
             tx_handle=-1, audio_handle=-1, control_handle=-1, service_count=-1, characteristic_count=-1, mtu=-1)
         from winrt.windows.devices.bluetooth import BluetoothCacheMode
         from winrt.windows.devices.bluetooth.genericattributeprofile import GattCharacteristicProperties, GattWriteOption
         service_id = uuid.UUID("ab5e0001-5a21-4f05-bc7d-af01f617b664")
-        result = await asyncio.wait_for(self.device.get_gatt_services_for_uuid_with_cache_mode_async(
-            service_id, BluetoothCacheMode.UNCACHED), 5)
+        voice_device = await asyncio.wait_for(self._voice_ble_device(), discovery_timeout)
+        result = await asyncio.wait_for(voice_device.get_gatt_services_for_uuid_with_cache_mode_async(
+            service_id, BluetoothCacheMode.UNCACHED), discovery_timeout)
         services = list(result.services)
         self.voice_evidence["status"] = int(result.status)
         self.voice_evidence["service_count"] = len(services)
@@ -157,7 +186,7 @@ class SelectedDevice:
         except Exception:
             pass  # Read-only diagnostic; never create or configure a session.
         self.voice_evidence.update(step="characteristics", status=-1)
-        result = await asyncio.wait_for(self.voice_service.get_characteristics_with_cache_mode_async(BluetoothCacheMode.UNCACHED), 5)
+        result = await asyncio.wait_for(self.voice_service.get_characteristics_with_cache_mode_async(BluetoothCacheMode.UNCACHED), discovery_timeout)
         characteristics = {str(c.uuid).lower(): c for c in result.characteristics}
         self.voice_evidence["status"] = int(result.status)
         self.voice_evidence["characteristic_count"] = len(characteristics)
@@ -199,13 +228,16 @@ class SelectedDevice:
                                                     (control, handles[2], "control")):
                 self.voice_evidence["step"] = kind + "_subscription"
                 self.voice_evidence["status"] = -1
-                def notify(_sender, args, attribute=attribute):
+                def notify(_sender, args, attribute=attribute, kind=kind):
                     if not self._voice_open:
                         return
                     try:
                         value = bytes(args.characteristic_value)
                         if len(value) > 512:
                             raise ValueError("oversized voice notification")
+                        if kind == 'audio':
+                            self.voice_notifications += 1
+                            self.voice_notification_bytes += len(value)
                         self._voice_events.put_nowait((attribute, value, time.monotonic()))
                     except Exception:
                         self._voice_overflow.set()
@@ -243,12 +275,21 @@ class SelectedDevice:
         tokens, self._voice_tokens = self._voice_tokens, []
         subscribed, self._voice_subscribed = self._voice_subscribed, []
         failed = False
+        # 设备已经掉线时写 CCCD 必然失败，这属于链路断开的预期结果，
+        # 不能把一次正常的自动重连判成清理失败。
+        connected = False
+        try:
+            from winrt.windows.devices.bluetooth import BluetoothConnectionStatus
+            connected = (self.voice_device is not None
+                         and self.voice_device.connection_status == BluetoothConnectionStatus.CONNECTED)
+        except Exception:
+            connected = False
         for characteristic, token in tokens:
             try:
                 characteristic.remove_value_changed(token)
             except Exception:
-                failed = True
-        if subscribed:
+                failed = failed or connected
+        if subscribed and connected:
             from winrt.windows.devices.bluetooth.genericattributeprofile import (
                 GattClientCharacteristicConfigurationDescriptorValue as CccdValue,
             )
@@ -263,11 +304,39 @@ class SelectedDevice:
         if failed:
             raise PipeError("cleanup_failed")
 
+    async def reset_voice(self):
+        """清掉一次失败的语音发现留下的服务、订阅和设备对象，供退避重试用。
+
+        只重置语音这一路，不动主设备对象/watcher：HID 采集（驱动钩子或 GATT
+        直连）共用主对象，整体关闭它会把按键链路一起打断。开机时拿到的蓝牙
+        设备对象可能是半连接状态，所以这里连语音专用对象一起换掉再试。
+        """
+
+        try:
+            await self.close_voice()
+        except Exception:
+            pass
+        service, self.voice_service = self.voice_service, None
+        self.voice_tx = None
+        self.voice_attributes = {}
+        if service is not None:
+            try:
+                service.close()
+            except Exception:
+                pass
+        device, self.voice_device = self.voice_device, None
+        if device is not None:
+            try:
+                device.close()
+            except Exception:
+                pass
+
     async def write_voice(self, command):
         from winrt.windows.devices.bluetooth import BluetoothConnectionStatus
         from winrt.windows.storage.streams import DataWriter
         if (self.changed.is_set() or self.voice_tx is None
-                or self.device.connection_status != BluetoothConnectionStatus.CONNECTED
+                or self.voice_device is None
+                or self.voice_device.connection_status != BluetoothConnectionStatus.CONNECTED
                 or not isinstance(command, bytes)
                 or not (command == GET_CAPABILITIES or (len(command) == 2
                     and command[0] in (12, 13, 14) and command[1] <= 128
@@ -284,16 +353,36 @@ class SelectedDevice:
             writer.close()
 
     def close(self):
+        # 设备对象可能在掉线后已经失效，逐项尽力释放，不让关闭动作反过来
+        # 把一次已确认的断线升级成 cleanup_failed。
         if self.voice_service:
             self.voice_tx = None
-            self.voice_service.close()
+            try:
+                self.voice_service.close()
+            except Exception:
+                pass
             self.voice_service = None
+        if self.voice_device:
+            voice_device, self.voice_device = self.voice_device, None
+            try:
+                voice_device.close()
+            except Exception:
+                pass
         if self.watcher:
             watcher, self.watcher = self.watcher, None
             for name, token in self.tokens:
-                getattr(watcher, "remove_" + name)(token)
+                try:
+                    getattr(watcher, "remove_" + name)(token)
+                except Exception:
+                    pass
             self.tokens.clear()
-            watcher.stop()
+            try:
+                watcher.stop()
+            except Exception:
+                pass
         if self.device:
             device, self.device = self.device, None
-            device.close()
+            try:
+                device.close()
+            except Exception:
+                pass

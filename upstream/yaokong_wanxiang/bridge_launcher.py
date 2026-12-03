@@ -76,12 +76,12 @@ def build_launch_command(
         return dev_session.mark_command(
             [executable, "--bridge", SETTINGS_LAUNCH_FLAG]
         )
-    # The current interpreter, `-m motedeck --bridge`.
+    # The current interpreter, `-m yaokong_wanxiang --bridge`.
     return dev_session.mark_command(
         [
             executable,
             "-m",
-            "motedeck",
+            "yaokong_wanxiang",
             "--bridge",
             SETTINGS_LAUNCH_FLAG,
         ]
@@ -106,7 +106,7 @@ def build_settings_command(
     if frozen:
         return dev_session.mark_command([executable, "--settings"])
     return dev_session.mark_command(
-        [executable, "-m", "motedeck", "--settings"]
+        [executable, "-m", "yaokong_wanxiang", "--settings"]
     )
 
 
@@ -353,13 +353,13 @@ def stop_in_process_bridge(*, timeout: float = 7.0, reason: str = "unspecified")
             # probe instead of falsely reporting that another live service
             # was stopped by this process.
             return None
-        logging.getLogger("motedeck").info("bridge stop requested: reason=%s timeout_seconds=%.1f", stop_reason(reason), timeout)
+        logging.getLogger("yaokong_wanxiang").info("bridge stop requested: reason=%s timeout_seconds=%.1f", stop_reason(reason), timeout)
         handle.request_stop()
     stopped = handle.wait(timeout)
-    logging.getLogger("motedeck").info("bridge stop wait: stopped=%s", stopped)
+    logging.getLogger("yaokong_wanxiang").info("bridge stop wait: stopped=%s", stopped)
     if not stopped:
         from .diagnostic_trace import log_shutdown_threads
-        log_shutdown_threads(logging.getLogger("motedeck"))
+        log_shutdown_threads(logging.getLogger("yaokong_wanxiang"))
     if stopped:
         with _in_process_lock:
             if _in_process_handle is handle:

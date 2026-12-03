@@ -26,7 +26,7 @@ from . import __version__, product_identity
 
 _LOGGER = logging.getLogger(__name__)
 
-PROTOCOL_NAME = "motedeck-vokie-bridge"
+PROTOCOL_NAME = "yaokong_wanxiang-vokie-bridge"
 BRIDGE_VERSION = 1
 DISCOVERY_FILE_NAME = "vokie-bridge.json"
 # 0.2.4 之前配置根目录是 %LOCALAPPDATA%\RemoteMic\RC003。已经安装的旧版插件

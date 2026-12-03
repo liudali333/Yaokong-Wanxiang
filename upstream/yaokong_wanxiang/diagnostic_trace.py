@@ -117,7 +117,7 @@ def log_shutdown_threads(logger) -> None:
                         char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_<>"
                         for char in name):
                     name = "unknown"
-                relevant |= module.startswith("motedeck.")
+                relevant |= module.startswith("yaokong_wanxiang.")
                 # Use the module rather than an absolute filename (user paths).
                 locations.append(f"{module}:{name}:{frame.f_lineno}")
                 frame = frame.f_back

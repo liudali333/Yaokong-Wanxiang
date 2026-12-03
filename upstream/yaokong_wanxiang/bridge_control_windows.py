@@ -133,7 +133,7 @@ def request_bridge_exit(
 
     from .bridge_launcher import stop_reason
     try:
-        logging.getLogger("motedeck").info("bridge exit intent: reason=%s", stop_reason(reason))
+        logging.getLogger("yaokong_wanxiang").info("bridge exit intent: reason=%s", stop_reason(reason))
     except Exception:
         pass  # Diagnostic logging never blocks a requested stop.
 

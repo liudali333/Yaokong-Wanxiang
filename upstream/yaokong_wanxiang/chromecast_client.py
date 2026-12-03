@@ -70,7 +70,7 @@ class Client:
 
     def _observe_diagnostic(self, event):
         if event["phase"] == "failed":
-            logging.getLogger("motedeck").warning(
+            logging.getLogger("yaokong_wanxiang").warning(
                 "Chromecast failure evidence: stage=%s reason=%s", event["stage"], event["reason"],
                 extra={"failure_key": f"chromecast:{event['stage']}:{event['reason']}"})
         # A recoverable 'done' observation is not a terminal failure. Cleanup
@@ -130,7 +130,7 @@ class Client:
             # process exists yet, and an approval after exit spawns a worker
             # whose pipe connection fails and which self-terminates; teardown
             # may proceed. Joining would only burn its full timeout.
-            logging.getLogger("motedeck").warning(
+            logging.getLogger("yaokong_wanxiang").warning(
                 "Chromecast stop while elevation pending: confirming cleanup without thread exit")
             self.cleanup_confirmed = True
         else:
@@ -142,7 +142,7 @@ class Client:
                         self._worker_process is not None)
             if snapshot != getattr(self, "_last_stop_snapshot", None):
                 self._last_stop_snapshot = snapshot
-                logging.getLogger("motedeck").warning(
+                logging.getLogger("yaokong_wanxiang").warning(
                     "Chromecast stop pending: thread_alive=%s cleanup_confirmed=%s launcher_retained=%s worker_retained=%s",
                     *snapshot)
             raise RuntimeError("Chromecast 接收进程尚未确认退出；暂时不能切换设备，请稍后重试停止。")
@@ -155,7 +155,7 @@ class Client:
             waits = tuple(self._kernel.WaitForSingleObject(handle, 0) for handle in handles)
             if waits != getattr(self, "_last_exit_waits", None):
                 self._last_exit_waits = waits
-                logging.getLogger("motedeck").info("Chromecast process exit wait: results=%s", waits)
+                logging.getLogger("yaokong_wanxiang").info("Chromecast process exit wait: results=%s", waits)
             if any(result != 0 for result in waits):
                 return
             self.cleanup_confirmed = True
@@ -163,7 +163,7 @@ class Client:
             for handle in handles:
                 code = W.DWORD()
                 read_ok = bool(self._kernel.GetExitCodeProcess(handle, C.byref(code)))
-                logging.getLogger("motedeck").info(
+                logging.getLogger("yaokong_wanxiang").info(
                     "Chromecast process exited: role=%s exit_code_read=%s exit_code=%s started=%s",
                     "launcher" if handle == self._process else "worker", read_ok,
                     code.value if read_ok else None, self._started)
@@ -253,7 +253,7 @@ class Client:
                         break
                     event = incoming.decode(raw)
                     if event["type"] == "evidence":
-                        logging.getLogger("motedeck").info("Chromecast evidence run=%s seq=%s record=%s",
+                        logging.getLogger("yaokong_wanxiang").info("Chromecast evidence run=%s seq=%s record=%s",
                             self.identity.generation[:12], event["seq"], json.dumps(event["record"], separators=(",", ":")))
                     elif event["type"] == "ready":
                         self.ready.set()
@@ -266,7 +266,7 @@ class Client:
                                                 event["time"], event["button"], event["action"]))
                     elif event["type"] == "diagnostic":
                         self._observe_diagnostic(event)
-                        logging.getLogger("motedeck").info(
+                        logging.getLogger("yaokong_wanxiang").info(
                             "Chromecast worker: stage=%s phase=%s reason=%s event_kind=%s attribute=%s length=%s report_code=%s tail_nonzero=%s acl_header_parsed=%s acl_issue=%s acl_flags=%s acl_handle=%s acl_boundary=%s acl_declared_length=%s acl_actual_length=%s acl_length_relation=%s acl_handle_valid=%s acl_reserved_flags_clear=%s acl_payload_nonempty=%s acl_length_match=%s l2cap_header_parsed=%s l2cap_declared_length=%s l2cap_cid=%s att_header_parsed=%s att_opcode=%s att_attribute=%s att_missing_length=%s capture_metadata_available=%s capture_layout=%s capture_event_id=%s capture_event_version=%s capture_user_data_length=%s capture_property_length=%s capture_extracted_length=%s capture_length_match=%s",
                             *(event[key] for key in (
                                 "stage", "phase", "reason", "event_kind", "attribute", "length", "report_code",
@@ -283,17 +283,17 @@ class Client:
                         if not -.1 <= time.monotonic() - event["time"] <= 1:
                             raise PipeError("capture_lost")
                         if event["event"] == "probe":
-                            logging.getLogger("motedeck").info("Chromecast voice receive %s", event["data"])
+                            logging.getLogger("yaokong_wanxiang").info("Chromecast voice receive %s", event["data"])
                         if event["event"] == "lifecycle":
                             from .chromecast_voice import lifecycle_log_text
-                            logging.getLogger("motedeck").info("Chromecast recording attempt=%s %s",
+                            logging.getLogger("yaokong_wanxiang").info("Chromecast recording attempt=%s %s",
                                 event["attempt"], lifecycle_log_text(event["data"]))
                             continue  # Diagnostic metadata never drives host actions.
                         if self.on_voice:
                             self.on_voice(event)
                     else:
                         terminal, self.reason = True, event["reason"]
-                        logging.getLogger("motedeck").info(
+                        logging.getLogger("yaokong_wanxiang").info(
                             "Chromecast terminal: type=%s reason=%s", event["type"], self.reason,
                             extra={"failure_key": f"chromecast:terminal:{self.reason}"
                                    if event["type"] == "error" else ""})
@@ -311,7 +311,7 @@ class Client:
             if self._first_worker_failure:
                 self.reason = self._first_worker_failure
             if not self.cancel.is_set():
-                logging.getLogger("motedeck").warning(
+                logging.getLogger("yaokong_wanxiang").warning(
                     "Chromecast receiver failed: stage=%s reason=%s code=%s",
                     self.failure_stage, self.reason, self.failure_code,
                     extra={"failure_key": f"chromecast:receiver:{self.reason}"})

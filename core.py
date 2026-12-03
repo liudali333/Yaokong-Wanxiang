@@ -39,6 +39,13 @@ SYSTEM_CONTROLS = (
     ('sys_taskmgr',     '任务管理器',    '<ctrl>+<shift>+<esc>'),
     ('sys_explorer',    '文件资源管理器', '<cmd>+e'),
     ('sys_search',      '系统搜索',      '<cmd>+s'),
+    ('sys_input_language', '切换输入法', '<ctrl>+<shift>'),
+    ('sys_enter',       '回车',          '<enter>'),
+    ('sys_backspace',   '退格',          '<backspace>'),
+    ('sys_arrow_left',  '方向左',        '<left>'),
+    ('sys_arrow_right', '方向右',        '<right>'),
+    ('sys_copy',        '复制',          '<ctrl>+c'),
+    ('sys_paste',       '粘贴',          '<ctrl>+v'),
 )
 
 
@@ -77,7 +84,13 @@ def _actions():
 def defaults():
     actions = _actions()
     bindings = {key + '.single': key if key in actions else 'none' for key in KEYS}
-    bindings.update({'input.single': 'none', 'youtube.single': 'draft', 'netflix.single': 'ai'})
+    bindings.update({'voice.single': 'sys_input_language', 'voice.long': 'voice'})
+    bindings.update({'ok.single':'sys_enter', 'back.single':'sys_backspace',
+                     'home.single':'sys_taskview', 'mute.single':'sys_mute',
+                     'volume_up.single':'sys_vol_up', 'volume_down.single':'sys_vol_down',
+                     'left.single':'sys_arrow_left','right.single':'sys_arrow_right',
+                     'youtube.single':'sys_copy','netflix.single':'sys_paste'})
+    bindings.update({'input.single': 'none'})
     return {
         'version': 1,
         'actions': actions,
@@ -86,8 +99,7 @@ def defaults():
             '浏览器': {
                 'processes': ['chrome.exe', 'msedge.exe'],
                 'bindings': {
-                    'left.single': 'prev', 'right.single': 'next',
-                    'home.single': 'tab', 'input.double': 'search',
+                    'input.double': 'search',
                 },
             },
         },
@@ -96,7 +108,10 @@ def defaults():
             'agent': None, 'nas': None, 'browser': None, 'winuhid_package': None,
             'inject_mode': DEFAULT_INJECT_MODE,
             'ime_voice_hotkey': DEFAULT_IME_VOICE_HOTKEY,
-            'audio_output': {'hostapi': 'Windows WASAPI', 'name': 'CABLE Input (VB-Audio Virtual Cable)'},
+            'default_keys_v2': True,
+            'home_taskview_v1': True,
+            'direction_copy_v1': True,
+            'audio_output': None,  # 自动优先选择 CABLE Input · Windows WASAPI
         },
     }
 
@@ -193,6 +208,14 @@ def migrate(c):
         extensions.setdefault(name, None)
     extensions.setdefault('inject_mode', DEFAULT_INJECT_MODE)
     extensions.setdefault('ime_voice_hotkey', DEFAULT_IME_VOICE_HOTKEY)
+    migrate_keys = not extensions.get('default_keys_v2', False)
+    extensions['default_keys_v2'] = True
+    migrate_home = not extensions.get('home_taskview_v1', False)
+    extensions['home_taskview_v1'] = True
+    migrate_direction = not extensions.get('direction_copy_v1', False)
+    extensions['direction_copy_v1'] = True
+    migrate_voice = not extensions.get('voice_gestures_v2', False)
+    extensions['voice_gestures_v2'] = True
     actions = out.setdefault('actions', {})
     voice = actions.get('voice')
     if isinstance(voice, dict) and voice.get('type') == 'hotkey':
@@ -214,9 +237,36 @@ def migrate(c):
         'confirm': True, 'label': 'Windows 语音输入'})
     for aid, system_action in system_actions().items():
         actions.setdefault(aid, system_action)
+    if actions.get('sys_input_language', {}).get('value') == '<cmd>+<space>':
+        actions['sys_input_language'] = system_actions()['sys_input_language']
     for profile in out['profiles'].values():
         profile.setdefault('processes', [])
         profile.setdefault('bindings', {})
+        if migrate_voice:
+            bindings=profile['bindings']
+            if bindings.get('voice.single') == 'voice':
+                bindings.setdefault('voice.long','voice')
+                bindings['voice.single']='sys_input_language'
+    if migrate_keys:
+        bindings=out['profiles']['全局']['bindings']
+        for key,old,new in (('ok','none','sys_enter'),('back','back','sys_backspace'),
+                            ('home','none','sys_taskview'),('mute','none','sys_mute'),
+                            ('volume_up','none','sys_vol_up'),('volume_down','none','sys_vol_down')):
+            slot=key+'.single'
+            if bindings.get(slot,'none')==old:bindings[slot]=new
+        browser=out['profiles'].get('浏览器',{}).get('bindings',{})
+        if browser.get('home.single')=='tab':browser.pop('home.single')
+    if migrate_home:
+        bindings=out['profiles']['全局']['bindings']
+        if bindings.get('home.single')=='sys_switch':bindings['home.single']='sys_taskview'
+    if migrate_direction:
+        bindings=out['profiles']['全局']['bindings']
+        for slot,old,new in (('left.single','left','sys_arrow_left'),('right.single','right','sys_arrow_right'),
+                             ('youtube.single','draft','sys_copy'),('netflix.single','ai','sys_paste')):
+            if bindings.get(slot)==old:bindings[slot]=new
+        browser=out['profiles'].get('浏览器',{}).get('bindings',{})
+        for slot,old in (('left.single','prev'),('right.single','next')):
+            if browser.get(slot)==old:browser.pop(slot)
     return out
 
 

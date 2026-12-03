@@ -22,7 +22,7 @@ from .hotkey_capture_windows import HotkeyCapture, HotkeyCaptureUnavailableError
 
 FLAG = "--capture-hotkey-worker"
 _MAX_LINE = 8192
-_LOGGER = logging.getLogger("motedeck")
+_LOGGER = logging.getLogger("yaokong_wanxiang")
 
 
 def _command(accept_injected):
@@ -33,7 +33,7 @@ def _command(accept_injected):
         # actual interpreter so terminate/wait also owns the installed hook.
         # This worker and its key resolver use only the standard library.
         command = [getattr(sys, "_base_executable", sys.executable), "-c",
-                   "import sys; from motedeck.hotkey_capture_process import child_main; "
+                   "import sys; from yaokong_wanxiang.hotkey_capture_process import child_main; "
                    "raise SystemExit(child_main(sys.argv[1:]))"]
     if accept_injected:
         command.append("--accept-injected")

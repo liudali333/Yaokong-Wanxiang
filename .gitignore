@@ -8,6 +8,9 @@ daly-deck-config.json
 *.log
 *.log.*
 .driver-cache/
+reference-motedeck/
+.publish-checkout/
+.workbuddy/
 *.zip
 winuhid/*.dll
 winuhid/*.cat

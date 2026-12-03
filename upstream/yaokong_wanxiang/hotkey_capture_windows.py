@@ -49,7 +49,7 @@ LLKHF_INJECTED = 0x00000010
 LLKHF_UP = 0x00000080
 
 _STOP_JOIN_TIMEOUT_SECONDS = 2.0
-_LOGGER = logging.getLogger("motedeck")
+_LOGGER = logging.getLogger("yaokong_wanxiang")
 _CAPTURE_IDS = itertools.count(1)
 
 

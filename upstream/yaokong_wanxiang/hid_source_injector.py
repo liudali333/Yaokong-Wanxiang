@@ -199,7 +199,7 @@ def run(pid, *, timeout=30.0, cancel=None):
         exit_code = W.DWORD()
         if not pipe.k.GetExitCodeProcess(process, C.byref(exit_code)) or exit_code.value != code:
             raise SourceInjectionError("source_injector_result_invalid")
-        logging.getLogger("motedeck.hid_tap").info(
+        logging.getLogger("yaokong_wanxiang.hid_tap").info(
             "Source HID authorization result: %s", json.dumps(record, ensure_ascii=True))
         return code, record
     finally:

@@ -58,7 +58,7 @@ def _command() -> tuple[list[str], dict[str, str]]:
         executable = sys._base_executable
         env["__PYVENV_LAUNCHER__"] = sys.executable
     env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
-    return [executable, "-B", "-m", "motedeck", FLAG], env
+    return [executable, "-B", "-m", "yaokong_wanxiang", FLAG], env
 
 
 def _reap(owner: _Owner) -> bool:
@@ -99,7 +99,7 @@ def _read_diagnostics(process: subprocess.Popen) -> bool:
                     or not isinstance(row[1], str) or len(row[1]) > 80
                     or not row[1].isascii() or not row[1].isidentifier()):
                 return False
-        logger = logging.getLogger("motedeck.ble_transport_winrt")
+        logger = logging.getLogger("yaokong_wanxiang.ble_transport_winrt")
         for stage, error_type in records:
             logger.info(_PROBE_LOG_MESSAGES[stage], error_type)
         return True
@@ -160,7 +160,7 @@ async def probe(device_id: str, *, timeout: float) -> bool | None:
                 # Keep both the resource owner and the caller's stop intent.
                 # Replacing CancelledError would make the supervisor retry
                 # instead of finishing the user's requested service shutdown.
-                logging.getLogger("motedeck.ble_transport_winrt").error(
+                logging.getLogger("yaokong_wanxiang.ble_transport_winrt").error(
                     "ATVV candidate probe cleanup unconfirmed: error_type=ProbeCleanupError")
             else:
                 raise ProbeCleanupError("ATVV probe exit could not be confirmed")
@@ -221,7 +221,7 @@ def child_main(args: list[str]) -> int:
                                 and error_type.isascii() and error_type.isidentifier()):
                             records.append([stage, error_type])
 
-        logger = logging.getLogger("motedeck.ble_transport_winrt")
+        logger = logging.getLogger("yaokong_wanxiang.ble_transport_winrt")
         logger.setLevel(logging.INFO)
         logger.addHandler(Capture())
         candidate = identity.RC003Candidate(

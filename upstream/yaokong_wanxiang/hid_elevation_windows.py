@@ -74,14 +74,14 @@ HELPER_PROTOCOL_VERSION = 1
 # Protocol 4, the administrator-only helper and LocalService runtime ACLs are
 # unchanged. Generation 20 renames the helper to MoteDeckHidHelper.exe (with
 # the legacy-name cleanup paths kept for upgrades). Generation 21 refreshes
-# the helper source digest after the motedeck package refactor.
+# the helper source digest after the yaokong_wanxiang package refactor.
 # Generation 22 refreshes the digest after shared config/identity changes.
 # Generation 23 refreshes the digest after the voice badge / device model
 # confirmation / icon-style release changed shared config and resource sources.
 # Generation 24 refreshes the digest after the classic window icon switched
 # from a flat PNG to a generated multi-size .ico.
 # Generation 25 refreshes the digest after the Windows app directory moved
-# from rc003 to motedeck.
+# from rc003 to yaokong_wanxiang.
 HELPER_GENERATION = 25
 TASK_CONTRACT_VERSION = 5
 MANIFEST_FILENAME = "helper-manifest.json"

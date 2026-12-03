@@ -793,6 +793,7 @@ class KeyTap(threading.Thread):
             self._log(f"按键映射：已屏蔽 {payload.get('count', 0)} 个键的原生动作")
         elif kind == "hb":
             self._hb = payload                 # 诊断用：看这个宿主到底读到了什么
+            self._log(f"按键诊断：读调用={int(payload.get('ioctl') or 0)}，已接收报文={int(payload.get('sent') or 0)}，长度分布={payload.get('lens') or {}}")
         elif kind == "error":
             self._log(f"按键映射：{payload.get('message')}")
 

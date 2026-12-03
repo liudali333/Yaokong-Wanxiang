@@ -20,7 +20,7 @@ import time
 from . import frida_hid_tap_runtime as runtime
 
 
-_LOGGER = logging.getLogger("motedeck.hid_tap")
+_LOGGER = logging.getLogger("yaokong_wanxiang.hid_tap")
 
 
 def loaded_gadget_paths(pid: int) -> list[Path]:

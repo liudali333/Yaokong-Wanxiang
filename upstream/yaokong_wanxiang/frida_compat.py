@@ -119,7 +119,7 @@ HID_TAP_BOUNDED_RETRYABLE_INJECTION_DETAILS = frozenset(
     }
 )
 HID_TAP_TRANSIENT_INJECTION_MAX_ATTEMPTS = 3
-_LOGGER = logging.getLogger("motedeck.hid_tap")
+_LOGGER = logging.getLogger("yaokong_wanxiang.hid_tap")
 _HOOK_ERROR_CODES = frozenset({
     "copy_export_missing", "close_export_missing", "hook_install_exception",
     "copy_entry_exception", "copy_restore_exception", "copy_delivery_exception",
@@ -331,7 +331,7 @@ def build_injector_command(
     suffix = [HID_TAP_INJECTOR_FLAG, "--pid", str(pid)]
     if frozen:
         return [executable, *suffix]
-    return [executable, "-m", "motedeck", *suffix]
+    return [executable, "-m", "yaokong_wanxiang", *suffix]
 
 
 def _run_direct_injector_subprocess(

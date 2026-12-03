@@ -449,7 +449,7 @@ def scan_paired(*, cancel_event: threading.Event | None = None) -> list[dict]:
         result = Path(directory) / "result.json"
         command = [sys.executable]
         if not getattr(sys, "frozen", False):
-            command += ["-m", "motedeck"]
+            command += ["-m", "yaokong_wanxiang"]
         command += [SCAN_FLAG, str(result)]
         return windows_diagnostics._run_ble_diagnostics_subprocess(
             command, result_path=str(result), cancel_event=cancel_event or threading.Event(),

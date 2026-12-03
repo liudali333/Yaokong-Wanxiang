@@ -15,7 +15,7 @@ def _cached_installer():
     return str(exe) if exe.is_file() else None
 
 
-def download_installer(progress):
+def download_installer(progress, uninstall=False):
     if os.name!='nt': raise RuntimeError('仅支持 Windows')
     target=Path(tempfile.mkdtemp(prefix='daly-vbcable-')); archive=target/'driver.zip'
     progress('正在从 VB-Audio 官方网站下载…')
@@ -44,27 +44,19 @@ def download_installer(progress):
     env=os.environ.copy();env['DALY_VBCABLE_EXE']=str(exe)
     result=subprocess.run(command,capture_output=True,timeout=30,env=env,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if result.returncode:raise RuntimeError('安装程序签名未通过验证，已停止。请使用官方页面手动安装。')
-    progress('已验证签名，正在打开安装程序…')
+    progress('已验证签名，正在打开官方程序…')
     code=ctypes.windll.shell32.ShellExecuteW(None,'runas',str(exe),None,str(exe.parent),1)
     if code<=32:raise RuntimeError('安装程序未启动或管理员授权被取消（代码 %s）'%code)
-    import shutil
-    CACHE.mkdir(parents=True,exist_ok=True)
-    shutil.copy2(exe,CACHE/'VBCABLE_Setup_x64.exe')  # 供卸载复用
+    if uninstall:
+        return '官方程序已打开，请点击 Remove Driver 完成卸载，然后重启电脑并检查状态。'
     return '安装程序已打开，请在安装窗口完成安装；重启电脑后返回检查。'
 
 
 def vb_cable_uninstall(progress=None):
-    """用官方安装程序的 -u -h 静默卸载，失败时回退打开卸载界面。"""
+    """下载完整官方包并打开卸载界面，由用户确认驱动操作。"""
     if os.name!='nt': raise RuntimeError('仅支持 Windows')
     progress=progress or (lambda text:None)
-    exe=_cached_installer()
-    if not exe:
-        raise RuntimeError('找不到已验证的官方安装程序，请先通过一键安装重新获取后再卸载。')
-    if not exe: raise RuntimeError('未找到官方安装程序，无法卸载')
-    progress('正在请求管理员权限并卸载 VB-CABLE 虚拟声卡…')
-    code=ctypes.windll.shell32.ShellExecuteW(None,'runas',exe,'-u -h',str(CACHE),1)
-    if code<=32:raise RuntimeError('卸载程序未启动或管理员授权被取消（代码 %s）'%code)
-    return 'VB-CABLE 卸载程序已启动，完成后请返回检查状态。'
+    return download_installer(progress, uninstall=True)
 
 async def paired_devices():
     from winrt.windows.devices.bluetooth import BluetoothLEDevice
@@ -132,7 +124,7 @@ async def connected_remote_battery(devices=None):
 
 
 def _winuhid_module():
-    from motedeck import winuhid_driver_install
+    from yaokong_wanxiang import winuhid_driver_install
     return winuhid_driver_install
 
 

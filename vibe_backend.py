@@ -1,16 +1,25 @@
 """VibeMote adapter. MIT licensed code in vibemote/; hardware unverified."""
-import sys, logging
+import sys, logging, threading
 from pathlib import Path
+sys.path.insert(0,str(Path(__file__).with_name('upstream')))
 sys.path.insert(0,str(Path(__file__).with_name('vibemote')))
 import voice, keys
-from native_remote import Receiver
+from yaokong_wanxiang.button_gesture import ButtonGestureDispatcher
+
+MAP = {'mic': 'voice', 'volume_mute': 'mute', 'input_source': 'input'}
+TRIGGER = {'single_click': 'single', 'double_click': 'double', 'long_press': 'long'}
 
 class Vibe:
     def __init__(self, emit, status, on_press=None, on_release=None):
         self.emit=emit;self.status=status;self.voice=None;self.tap=None
+        self._tap_lock=threading.Lock();self._stopping=False
         self.on_press=on_press or (lambda key:None)
         self.on_release=on_release or (lambda key:None)
-        self.gesture=Receiver(emit,status).gestures
+        # 只需要手势识别器本身。不要 new Receiver：那会重写运行态文件，
+        # 还创建一套永远不启动的 Supervisor，污染主界面的连接状态。
+        self.gesture=ButtonGestureDispatcher(
+            is_action_configured=lambda k, t: True,
+            on_trigger=lambda k, t: self.emit(MAP.get(k, k), TRIGGER[t.value]))
     def event(self,kind,payload):
         if kind=='log':
             logging.getLogger('daly.vibe').info('%s',payload);self.status(str(payload))
@@ -29,6 +38,7 @@ class Vibe:
         if self.voice and self.voice.is_alive(): raise RuntimeError('语音服务已经启动')
         # No automatic shortcut injection, no relay of the computer microphone, no Bluetooth reset.
         self.voice=voice.VoiceRole(self.event,addr=address,audio={'output_choice':output_choice},voice_spec={'mode':'hold','key':'','mods':[],'auto_unstick':False},relay=False)
+        self.voice.recover_input=self._recover_input
         self.voice.test_audio_callback=getattr(self,'test_audio_callback',lambda data:None)
         self.voice.start()
     def start_keys(self):
@@ -38,9 +48,25 @@ class Vibe:
         self.tap.on_activity=lambda: self.voice.poke() if self.voice and self.voice.is_alive() else None
         self.tap.start()
     def stop(self):
+        self._stopping=True
         self.gesture.reset()
         if self.voice:self.voice.stop()
         if self.tap:self.tap.stop()
+    def _recover_input(self):
+        with self._tap_lock:
+            if self._stopping:return False
+            old=self.tap
+            if old:
+                old.stop()
+                old.join(timeout=10)
+                if old.is_alive():
+                    self.event('log','语音恢复：按键接收器尚未退出，停止重建')
+                    return False
+            if self._stopping:return False
+            self.tap=None
+            self.start_keys()
+            self.event('log','语音恢复：已重建按键接收器')
+            return True
     def cable(self): return voice.cable_device_names()
     def audio_endpoints(self):
         import sounddevice as sd

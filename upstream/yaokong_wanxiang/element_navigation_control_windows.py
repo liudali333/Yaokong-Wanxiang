@@ -189,7 +189,7 @@ def build_element_navigation_command(
         [
             executable,
             "-m",
-            "motedeck",
+            "yaokong_wanxiang",
             "--element-navigation",
             *managed_arguments,
         ]

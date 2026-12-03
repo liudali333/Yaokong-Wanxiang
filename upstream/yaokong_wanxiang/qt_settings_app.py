@@ -10,7 +10,7 @@ below; nothing here duplicates that logic.
 
 This module deliberately does NOT import PySide6 at module import time.
 ``_load_qt_classes()`` performs that import lazily (and caches the result),
-so merely importing ``motedeck.qt_settings_app`` - e.g. transitively via
+so merely importing ``yaokong_wanxiang.qt_settings_app`` - e.g. transitively via
 ``settings_ui`` in a ``--dry-run`` smoke check, or from a pure test that
 only needs ``remote_layout``/``shell_targets`` - never requires PySide6 to
 be installed. ``run_settings_window()`` is the only real entry point, and
@@ -280,7 +280,7 @@ def _qml_directory() -> Path:
     """Locates the ``qml/`` directory this module's QML files live in,
     mirroring resources.py's frozen-vs-source-checkout lookup: in a frozen
     (PyInstaller) build, ``build/MoteDeck.spec`` collects the
-    qml sources under ``motedeck_qml`` inside the COLLECT output, which the
+    qml sources under ``yaokong_wanxiang_qml`` inside the COLLECT output, which the
     bootloader exposes via ``sys._MEIPASS`` at runtime (see resources.py's
     module docstring for why ``sys._MEIPASS`` - not the exe's own directory
     - is the correct base path for bundled, non-Python data in a one-dir
@@ -290,7 +290,7 @@ def _qml_directory() -> Path:
 
     frozen_root = getattr(sys, "_MEIPASS", None)
     if frozen_root:
-        return Path(frozen_root) / "motedeck_qml"
+        return Path(frozen_root) / "yaokong_wanxiang_qml"
     return Path(__file__).resolve().parent / "qml"
 
 
@@ -529,7 +529,7 @@ def _release_qt_classes_cache() -> None:
     that same cycle cleanly; the identical cycle left for ``Py_FinalizeEx``'s
     own final collection pass instead prints
     ``ResourceWarning: gc: N uncollectable objects at shutdown`` - a
-    substring this project's ``windows-motedeck-ci.yml`` test-suite step
+    substring this project's ``windows-yaokong_wanxiang-ci.yml`` test-suite step
     explicitly greps for and fails the build on (see
     tests/test_qt_lifecycle_cleanup.py for the subprocess-based regression
     proving this exact command stays clean).
@@ -543,14 +543,14 @@ def _release_qt_classes_cache() -> None:
     if _qt_classes_cache is None:
         return
     _qt_classes_cache = None
-    _package = sys.modules.get("motedeck")
-    for _qml_module_name in ("motedeck.qt_settings_mapping_model",
-                             "motedeck.qt_settings_controller",
-                             "motedeck.qt_settings_diagnostics_panel"):
+    _package = sys.modules.get("yaokong_wanxiang")
+    for _qml_module_name in ("yaokong_wanxiang.qt_settings_mapping_model",
+                             "yaokong_wanxiang.qt_settings_controller",
+                             "yaokong_wanxiang.qt_settings_diagnostics_panel"):
         _qml_module = sys.modules.pop(_qml_module_name, None)
         # The import machinery binds every submodule as an attribute of its
         # parent package (``from .qt_settings_controller import ...`` sets
-        # ``motedeck.qt_settings_controller``), so popping ``sys.modules``
+        # ``yaokong_wanxiang.qt_settings_controller``), so popping ``sys.modules``
         # alone leaves the whole cluster reachable through the package dict.
         # Both bindings must go - and the module namespace must be emptied
         # BEFORE ``gc.collect()``: once the modules are dropped, the

@@ -162,7 +162,7 @@ atexit.register(_shutdown)
 
 def _collect(entity, cause, requested_at):
     from .chromecast_etw_windows import capture_settings_snapshot
-    logger = logging.getLogger("motedeck")
+    logger = logging.getLogger("yaokong_wanxiang")
     common = {"device_ref": entity[:12], "cause": cause, "requested_at": requested_at,
               "collected_at": time.time(), "os_version": list(sys.getwindowsversion()[:3]),
               "scope": "read_only_snapshot_not_proof_of_driver_setting_effect"}
@@ -196,7 +196,7 @@ def _drain():
         try:
             _collect(*key, stamp)
         except Exception:
-            logging.getLogger("motedeck").info("Chromecast environment: query_failed")
+            logging.getLogger("yaokong_wanxiang").info("Chromecast environment: query_failed")
 
 
 def request(entity, cause):
@@ -214,7 +214,7 @@ def request(entity, cause):
                 _recent.clear()
             _recent[key] = now
             _pending[key] = time.time()
-            logging.getLogger("motedeck").info("Chromecast environment queued: device_ref=%s cause=%s", entity[:12], cause)
+            logging.getLogger("yaokong_wanxiang").info("Chromecast environment queued: device_ref=%s cause=%s", entity[:12], cause)
             if not _running:
                 _running = True
                 try:

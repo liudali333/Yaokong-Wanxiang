@@ -27,6 +27,7 @@ import i18n
 import keys
 
 ADDR_DEFAULT = ""
+_VOICE_SESSION_LOCK = threading.Lock()
 
 ATVV_CTL = "ab5e0002"
 ATVV_AUDIO = "ab5e0003"
@@ -414,7 +415,8 @@ class Sink:
         self.alive = False                  # 出口是否可用（看护任务据此重建）
         self.decoder = ImaDecoder()
         self.dc = DcBlocker()
-        self.hp = HighPass(HP_FC, SR_IN)     # ★ 去掉低频漂移/隆隆声，让 AGC 盯着人声
+        self.sample_rate = SR_IN
+        self.hp = HighPass(HP_FC, self.sample_rate)     # ★ 去掉低频漂移/隆隆声，让 AGC 盯着人声
         self.rs = Resampler3x()
         self.agc = Agc()
         self.frames = 0
@@ -483,6 +485,13 @@ class Sink:
             self.buf += out
             if len(self.buf) > self.max_bytes:                 # 超了丢最旧的
                 del self.buf[:len(self.buf) - self.max_bytes]
+
+    def set_sample_rate(self, sample_rate):
+        if sample_rate not in (8000, 16000):
+            raise ValueError("不支持的音频采样率")
+        self.sample_rate = sample_rate
+        self.hp = HighPass(HP_FC, sample_rate)
+        self.rs = Resampler3x(factor=SR_OUT // sample_rate)
 
     def reset(self):
         with self.lock:
@@ -698,27 +707,19 @@ def find_cable():
     devs = sd.query_devices()
     apis = sd.query_hostapis()
     out_idx = in_idx = None
-    # ① 规范名（保持原行为）。输入端要排除 Voicemeeter 的 "Point" 那一侧 ——
-    #    它的名字里也带 "cable output"，但那是**另一个产品**的线，
-    #    报给用户看会让人以为"输入法该选它"。
+    # 名称和接口一起评分，避免同名的 MME/DirectSound 覆盖 WASAPI。
+    best = None
     for i, d in enumerate(devs):
+        score = _score_render(i, d, apis)
+        if score is not None and (best is None or score > best[0]):
+            best = (score, i)
         name = d["name"].lower()
-        if "cable input" in name and d["max_output_channels"] > 0:
-            out_idx = i
         if ("cable output" in name and d["max_input_channels"] > 0
                 and "point" not in name and "voicemeeter" not in name):
-            in_idx = i
-    # ② 兜底：按厂商名找输出端
-    if out_idx is None:
-        best = None
-        for i, d in enumerate(devs):
-            s = _score_render(i, d, apis)
-            if s is None:
-                continue
-            if best is None or s > best[0]:
-                best = (s, i)
-        if best is not None:
-            out_idx = best[1]
+            if in_idx is None or apis[d["hostapi"]]["name"].lower().startswith("windows wasapi"):
+                in_idx = i
+    if best is not None:
+        out_idx = best[1]
     # ② 兜底：输入端（"CABLE Output ..." 通常不会被改名，但一并兜住）
     if in_idx is None:
         for i, d in enumerate(devs):
@@ -850,12 +851,18 @@ class VoiceRole(threading.Thread):
         self._session_frames = 0
         self._session_bytes = 0
         self._session_started = 0.0
+        self._sample_rate = SR_IN
+        self._audio_last_at = None
+        self._audio_first_at = None
+        self._audio_max_gap = 0.0
+        self._audio_sizes = set()
         self._active = False
         self._cable_warned = False
         self._relay_warned = False
         self._audio_task = None
         self._watch = None
         self._client = None
+        self._pending_connect = None
         self._loop = None
 
     # ---------- 对外 ----------
@@ -945,6 +952,13 @@ class VoiceRole(threading.Thread):
 
     # ---------- 线程主体 ----------
     def run(self):
+        if not _VOICE_SESSION_LOCK.acquire(blocking=False):
+            self._log("语音：等待上一条语音连接完全退出…")
+            while not self.stop_flag.is_set():
+                if _VOICE_SESSION_LOCK.acquire(timeout=0.2):
+                    break
+            else:
+                return
         try:
             # 监听线程里必须自己初始化 COM，否则 WinRT 会报
             # "Illegal attempt to resolve or release an IAgileReference after uninitializing COM"
@@ -952,11 +966,15 @@ class VoiceRole(threading.Thread):
         except Exception:
             pass
         try:
-            asyncio.run(self._main())
-        except Exception as e:
-            self._emit("status", {"connected": False,
-                                  "note": i18n.L(f"语音线程退出：{e}",
-                                                 f"Voice thread exited: {e}")})
+            try:
+                if not self.stop_flag.is_set():
+                    asyncio.run(self._main())
+            except Exception as e:
+                self._emit("status", {"connected": False,
+                                      "note": i18n.L(f"语音线程退出：{e}",
+                                                     f"Voice thread exited: {e}")})
+        finally:
+            _VOICE_SESSION_LOCK.release()
 
     async def _main(self):
         self._loop = asyncio.get_running_loop()
@@ -1096,8 +1114,44 @@ class VoiceRole(threading.Thread):
         老版本 bleak 不认这个关键字就退回默认。
         """
         from bleak import BleakClient
+        from bleak.backends.winrt.client import BleakClientWinRT
+        class PairedClient(BleakClientWinRT):
+            async def _get_services(backend, **kwargs):
+                from bleak.exc import BleakError
+                from winrt.windows.devices.bluetooth import BluetoothCacheMode
+                try:
+                    result = await super(PairedClient, backend)._get_services(**kwargs)
+                    self._log(f"语音诊断：实时服务枚举完成，服务数={len(result.services)}，等待 GATT 会话激活")
+                    return result
+                except BleakError as error:
+                    if "Could not get GATT services: Unreachable" not in str(error):
+                        raise
+                    self._log("语音：实时服务发现不可达，尝试 Windows 已配对服务缓存；仍需实际订阅成功才算连接")
+                    result = await super(PairedClient, backend)._get_services(
+                        service_cache_mode=BluetoothCacheMode.CACHED,
+                        cache_mode=BluetoothCacheMode.CACHED)
+                    self._log(f"语音诊断：缓存服务枚举完成，服务数={len(result.services)}，等待 GATT 会话激活")
+                    return result
+            async def _create_requester(backend, bluetooth_address):
+                # 使用 Windows 的配对设备 ID，保留其地址类型和配对身份。
+                # 仅按 MAC 重新构造设备可能命中不可达的地址记录。
+                from winrt.windows.devices.bluetooth import BluetoothLEDevice
+                from winrt.windows.devices.enumeration import DeviceInformation
+                selector = BluetoothLEDevice.get_device_selector_from_pairing_state(True)
+                infos = await DeviceInformation.find_all_async_aqs_filter(selector)
+                for info in infos:
+                    candidate = await BluetoothLEDevice.from_id_async(info.id)
+                    if candidate is None:
+                        continue
+                    if int(candidate.bluetooth_address) == bluetooth_address:
+                        self._log(f"语音：使用已配对设备身份，地址类型={candidate.bluetooth_address_type}，Windows连接状态={candidate.connection_status}")
+                        return candidate
+                    candidate.close()
+                raise RuntimeError("Windows 配对列表中没有当前遥控器，请刷新设备列表")
         try:
             return BleakClient(dev, timeout=timeout,
+                               backend=PairedClient,
+                               services=["ab5e0001-5a21-4f05-bc7d-af01f617b664"],
                                winrt={"use_cached_services": False})
         except TypeError:
             return BleakClient(dev, timeout=timeout)
@@ -1115,18 +1169,19 @@ class VoiceRole(threading.Thread):
             except Exception as e:
                 self._log(f"语音：连接失败 {type(e).__name__}: {e}")
                 return False
-        self._log(f"语音：连接超时（{timeout:.0f}s）—— 遥控器多半在休眠")
-        task.add_done_callback(lambda t: asyncio.ensure_future(self._reap(t, client)))
-        return False
+        self._log(f"语音：连接等待超时（{timeout:.0f}s）；Windows 仍在处理连接，等待其结束后重试")
+        self._pending_connect = asyncio.create_task(self._reap(task, client))
+        return None
 
     async def _reap(self, task, client):
         """迟到的连接：真连上了就关掉，别占着设备。"""
         try:
             await task
         except Exception:
+            self._log("语音诊断：后台连接已失败，释放重试等待")
             return
         try:
-            if client.is_connected and client is not self._client:
+            if client.is_connected:
                 await client.disconnect()
         except Exception:
             pass
@@ -1142,6 +1197,8 @@ class VoiceRole(threading.Thread):
         c, self._client = self._client, None
         if c is None:
             return
+        if self._pending_connect is not None and not self._pending_connect.done():
+            return  # 连接完成后由 _reap 清理，避免与 connect 并发操作
         try:
             await c.disconnect()
         except Exception:
@@ -1168,6 +1225,13 @@ class VoiceRole(threading.Thread):
                 return
             except Exception as e:
                 self._log(f"语音：连接异常 {type(e).__name__}: {e}")
+                if getattr(self, '_recoverable_gatt', False) and getattr(self, '_input_recoveries', 0) < 2:
+                    self._input_recoveries = getattr(self, '_input_recoveries', 0) + 1
+                    recover = getattr(self, 'recover_input', None)
+                    if recover:
+                        self._log('语音：服务不可达，正在重建接收器后重试')
+                        await asyncio.to_thread(recover)
+                    self._recoverable_gatt = False
                 hint = pairing_hint(type(e).__name__, str(e))
                 if hint and hint != getattr(self, "_last_hint", None):
                     self._last_hint = hint
@@ -1232,10 +1296,130 @@ class VoiceRole(threading.Thread):
         return BLEDevice(mac, dev.name or "Chromecast Remote", dev)
 
     async def _session(self):
+        """MoteDeck Chromecast 直连路径：服务、订阅、能力确认依次完成。"""
+        from yaokong_wanxiang.chromecast_device_windows import SelectedDevice
+        from yaokong_wanxiang.chromecast_voice import GET_CAPABILITIES, supported_capabilities
+        from winrt.windows.devices.bluetooth import BluetoothLEDevice, BluetoothConnectionStatus
+        from winrt.windows.devices.enumeration import DeviceInformation
+        self._session_ok = False
+        device = SelectedDevice(None)
+        connection_request = None
+        try:
+            self._log("语音：正在查找已配对设备")
+            selector = BluetoothLEDevice.get_device_selector_from_pairing_state(True)
+            infos = await asyncio.wait_for(DeviceInformation.find_all_async_aqs_filter(selector), 10)
+            address = int(self.addr.replace(':', '').replace('-', ''), 16)
+            for info in infos:
+                candidate = await asyncio.wait_for(BluetoothLEDevice.from_id_async(info.id), 10)
+                if candidate is None:
+                    continue
+                if int(candidate.bluetooth_address) == address:
+                    device.device = candidate
+                    device.device_id = str(info.id)
+                    break
+                candidate.close()
+            if device.device is None:
+                raise RuntimeError('未找到已配对的遥控器')
+            if self.stop_flag.is_set():
+                return
+            await device.open_voice(direct=True, discovery_timeout=10)
+            self._log('语音：ATVV 服务与两路通知订阅完成，正在确认能力')
+            try:
+                from winrt.windows.devices.bluetooth import BluetoothLEPreferredConnectionParameters
+                preferred = BluetoothLEPreferredConnectionParameters.throughput_optimized
+                connection_request = device.voice_device.request_preferred_connection_parameters(preferred)
+                self._log(f'语音诊断：已请求高吞吐蓝牙参数，状态={connection_request.status}')
+            except Exception as error:
+                self._log(f'语音诊断：高吞吐参数请求不可用：{type(error).__name__}: {error}')
+            try:
+                params = device.voice_device.get_connection_parameters()
+                self._log(f'语音诊断：蓝牙连接间隔={params.connection_interval}，延迟={params.connection_latency}，超时={params.link_timeout}')
+            except Exception as error:
+                self._log(f'语音诊断：无法读取蓝牙连接参数：{type(error).__name__}: {error}')
+            await device.write_voice(GET_CAPABILITIES)
+            deadline = time.monotonic() + 3
+            confirmed = False
+            stream_id = None
+            next_extend = 0.0
+            while not self.stop_flag.is_set():
+                for attribute, payload, timestamp in device.poll_voice():
+                    kind = device.voice_attributes.get(attribute)
+                    if kind == 'control':
+                        if payload[:1] == b'\x0b':
+                            if not supported_capabilities(payload):
+                                raise RuntimeError('遥控器能力响应不支持当前音频格式')
+                            confirmed = True
+                            self.connected = self._session_ok = True
+                            self._input_recoveries = 0
+                            self.note = '已连接'
+                            self._emit('status', {'connected': True, 'note': self.note})
+                            self._log('语音：能力协商成功，语音已就绪')
+                        elif confirmed:
+                            if payload[:1] == b'\x04' and len(payload) == 4:
+                                stream_id = payload[3]
+                                device.voice_notifications = 0
+                                device.voice_notification_bytes = 0
+                                next_extend = time.monotonic() + 2.5
+                                try:
+                                    params = device.voice_device.get_connection_parameters()
+                                    self._log(f'语音诊断：录音时连接间隔={params.connection_interval}，延迟={params.connection_latency}，请求状态={connection_request.status if connection_request else "无"}')
+                                except Exception as error:
+                                    self._log(f'语音诊断：录音参数读取失败：{type(error).__name__}: {error}')
+                            elif payload[:1] == b'\x00':
+                                stream_id = None
+                                self._log(f'语音诊断：通知入口={device.voice_notifications}包/{device.voice_notification_bytes}字节，解码入口={self._session_frames}包/{self._session_bytes}字节')
+                            self._on_status(payload)
+                    elif kind == 'audio' and confirmed:
+                        self.frames += 1
+                        self._session_frames += 1
+                        self._session_bytes += len(payload)
+                        self._audio_sizes.add(len(payload))
+                        if self._audio_first_at is None: self._audio_first_at = timestamp
+                        if self._audio_last_at is not None:
+                            self._audio_max_gap = max(self._audio_max_gap, timestamp - self._audio_last_at)
+                        self._audio_last_at = timestamp
+                        if self.sink:
+                            self.sink.feed_adpcm(payload)
+                if confirmed and stream_id is not None and self._active and time.monotonic() >= next_extend:
+                    await device.write_voice(bytes((0x0e, stream_id)))
+                    next_extend = time.monotonic() + 2.5
+                    self._log('语音：已发送录音续期')
+                if not confirmed and time.monotonic() >= deadline:
+                    raise RuntimeError('ATVV 能力响应超时')
+                if device.voice_device.connection_status != BluetoothConnectionStatus.CONNECTED:
+                    raise RuntimeError('Windows 报告遥控器已断开')
+                await asyncio.sleep(.01)
+        except Exception as error:
+            self._recoverable_gatt = (getattr(device, 'voice_evidence', {}).get('step') == 'service'
+                                      and getattr(device, 'voice_evidence', {}).get('status') == 1)
+            reason = {'gatt_unreachable': 'Windows 无法访问遥控器语音服务（不是声卡故障）',
+                      'gatt_access_denied': 'Windows 拒绝访问遥控器语音服务',
+                      'gatt_protocol_error': '遥控器 GATT 协议请求失败'}.get(str(error), str(error))
+            self.note = '语音连接失败：' + reason
+            self._log(f"语音：WinRT 阶段诊断 {getattr(device, 'voice_evidence', {})}；{type(error).__name__}: {error}")
+            raise
+        finally:
+            self.connected = False
+            self.voice.release()
+            if connection_request is not None:
+                try: connection_request.close()
+                except Exception: pass
+            try:
+                await device.close_voice()
+            finally:
+                device.close()
+
+    async def _legacy_bleak_session(self):
         from bleak import BleakScanner
         from bleak.backends.device import BLEDevice
 
         self._session_ok = False
+        pending = self._pending_connect
+        if pending is not None:
+            if not pending.done():
+                self.note = "Windows 正在处理上一次蓝牙连接，请稍候"
+                return
+            self._pending_connect = None
         if not (self.addr or "").strip():
             # 出厂默认地址是空的（不把开发机那支遥控器的地址写进公开仓库），
             # 所以新用户第一次启动会走到这里：说清楚该干什么，别刷超时。
@@ -1249,14 +1433,21 @@ class VoiceRole(threading.Thread):
         self._no_addr = False
         await self._close_current()
         self._log(f"语音：连接遥控器 {self.addr} …")
-        dev = await self._device_with_details()
-        if dev is None:
-            dev = BLEDevice(self.addr, "Chromecast Remote", None)
-        client = self._new_client(dev, 3.0)
+        # Bleak 3 的 Windows 后端从 BLEDevice.address 建立连接，并不使用
+        # details 中的 BluetoothLEDevice。无需额外创建一个未关闭的 WinRT 对象。
+        dev = BLEDevice(self.addr, "Chromecast Remote", None)
+        client = self._new_client(dev, 30.0)
         self._client = client
-        ok = await self._connect_wait(client, 3.0)
+        ok = await self._connect_wait(client, 30.0)
+
+        if ok is None:
+            self.note = "Windows 正在处理蓝牙连接，请稍候"
+            return
 
         if not ok:
+            await self._close_current()
+            if self.stop_flag.is_set():
+                return
             # 兜底：扫一次（只在设备正好在广播时有用；HID 拿着连接时它不会广播）
             self._log("语音：直连没成，扫一次看它在不在广播（它平时不广播，属正常）…")
             found = None
@@ -1264,6 +1455,8 @@ class VoiceRole(threading.Thread):
                 found = await BleakScanner.find_device_by_address(self.addr, timeout=4.0)
             except Exception as e:
                 self._log(f"语音：扫描异常 {type(e).__name__}: {e}")
+            if self.stop_flag.is_set():
+                return
             if found is None:
                 self._log("语音：没扫到广播（多半被系统 HID 拿着连接）—— 重试连接")
                 # ★ 这就是"按键能用、只有语音不行"的特征：系统 HID 攥着那唯一一条 BLE 连接，
@@ -1272,9 +1465,13 @@ class VoiceRole(threading.Thread):
                 #    不需要管理员，也不会把电台留在禁用状态）。
                 self._stuck = getattr(self, "_stuck", 0) + 1
                 await self._maybe_unstick()
-            client = self._new_client(found or dev, 10.0)
+            client = self._new_client(found or dev, 30.0)
             self._client = client
-            ok = await self._connect_wait(client, 10.0)
+            ok = await self._connect_wait(client, 30.0)
+
+            if ok is None:
+                self.note = "Windows 正在处理蓝牙连接，请稍候"
+                return
 
         if not ok:
             self.note = i18n.L(
@@ -1330,6 +1527,11 @@ class VoiceRole(threading.Thread):
             self.frames += 1
             self._session_frames += 1
             self._session_bytes += len(data)
+            now=time.monotonic()
+            if self._audio_first_at is None:self._audio_first_at=now
+            if self._audio_last_at is not None:self._audio_max_gap=max(self._audio_max_gap,now-self._audio_last_at)
+            self._audio_last_at=now
+            self._audio_sizes.add(len(data))
             last_frame[0] = time.time()
             if self.sink:
                 try:
@@ -1346,7 +1548,7 @@ class VoiceRole(threading.Thread):
         self._emit("status", {"connected": True, "note": self.note})
         if ctl:
             try:
-                await client.write_gatt_char(ctl, bytes([0x0A, 0x01, 0x00, 0x00, 0x03, 0x03]),
+                await client.write_gatt_char(ctl, bytes([0x0A, 0x01, 0x00, 0x00, 0x01, 0x03]),
                                              response=False)
             except Exception as e:
                 self._log(f"语音：GET_CAPS 发送失败（不影响收流）: {e}")
@@ -1390,7 +1592,13 @@ class VoiceRole(threading.Thread):
             self._session_frames = 0
             self._session_bytes = 0
             self._session_started = time.monotonic()
-            if self.sink:self.sink.reset()
+            self._audio_last_at=None;self._audio_first_at=None;self._audio_max_gap=0.0;self._audio_sizes.clear()
+            codec=b[2] if len(b)>=3 else None
+            if codec in (1,2):self._sample_rate=8000 if codec==1 else 16000
+            self._log(f"语音：音频启动参数 {b.hex()}，采样率 {self._sample_rate} Hz")
+            if self.sink:
+                self.sink.set_sample_rate(self._sample_rate)
+                self.sink.reset()
             self._emit("key", {"id": "voice", "down": True})
             self._log(f"语音：▼ 开始（第 {self.sessions} 次会话）")
             if self.voice.mode == "tap":
@@ -1403,8 +1611,13 @@ class VoiceRole(threading.Thread):
             self.voice.release()
             n = self._session_frames
             elapsed=time.monotonic()-self._session_started
-            audio_seconds=self._session_bytes*2/SR_IN
+            audio_seconds=self._session_bytes*2/self._sample_rate
             self._log(f"语音：▲ 结束（按住 {elapsed:.1f}s，收到 {n} 个数据包、{self._session_bytes} 字节，解码约 {audio_seconds:.1f}s）")
+            if self._audio_first_at is not None and self._audio_last_at is not None:
+                audio_span=self._audio_last_at-self._audio_first_at
+                first_delay=max(0.0,self._audio_first_at-self._session_started)
+                last_delay=max(0.0,time.monotonic()-self._audio_last_at)
+                self._log(f"语音诊断：包长度 {sorted(self._audio_sizes)} 字节，首包延迟 {first_delay:.2f}s，音频跨度 {audio_span:.2f}s，末包至松开 {last_delay:.2f}s，最大间隔 {self._audio_max_gap*1000:.0f}ms")
             if elapsed>1.5 and audio_seconds<elapsed*0.7:
                 self._log("语音：音频数据不足，请检查蓝牙适配器和连接；录音回放也会缺少这部分声音。")
             if n < 20:

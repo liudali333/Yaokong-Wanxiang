@@ -42,7 +42,7 @@ from typing import Callable, Optional
 
 from . import config
 
-LOGGER_NAME = "motedeck"
+LOGGER_NAME = "yaokong_wanxiang"
 LOG_FILENAME = "app.log"
 HID_HELPER_LOG_FILENAME = "hid-helper.log"
 HID_HELPER_LOG_MAX_BYTES = 512 * 1024

@@ -81,7 +81,7 @@ def _source_tree_asset_dirs() -> List[str]:
     A frozen build finds the DLL under ``sys._MEIPASS``; a source checkout keeps
     the same fetched binary in ``build/third_party/interception`` (written by
     ``build/fetch-interception.ps1``).  The package sits two levels below the
-    app root as ``src/motedeck``.
+    app root as ``src/yaokong_wanxiang``.
     """
 
     if getattr(sys, "frozen", False):

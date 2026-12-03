@@ -50,7 +50,7 @@ HID_PRODUCT_ID = 0x32B8
 # reports it as Keyboard F5 (usage 0x003E), so it is included here as a
 # host-trigger fallback. One button ("back") sits
 # outside the standard translated usage range on Windows; see
-# motedeck.frida_compat for the documented optional compatibility
+# yaokong_wanxiang.frida_compat for the documented optional compatibility
 # gap.
 HID_USAGE_PAGE = 0x07
 

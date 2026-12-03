@@ -462,7 +462,7 @@ def build_ble_diagnostics_subprocess_command(
 ) -> List[str]:
     """Builds the argv for the diagnostics-only BLE-discovery child process,
     for BOTH ways this package is ever run (XRBM-035 RETRY 1 In-scope item
-    1): a source/dev checkout (``python -m motedeck``) and the frozen
+    1): a source/dev checkout (``python -m yaokong_wanxiang``) and the frozen
     PyInstaller ``console=False`` build (a single windowed .exe - see
     ``build/MoteDeck.spec``, whose ``sys.executable`` at runtime
     IS that .exe itself, not a separate Python interpreter). ``frozen``/
@@ -486,12 +486,12 @@ def build_ble_diagnostics_subprocess_command(
     exe = executable if executable is not None else sys.executable
     if is_frozen:
         # The frozen .exe IS the interpreter+entry point combined - no `-m`
-        # module name to give it (there is no separate `motedeck` package
+        # module name to give it (there is no separate `yaokong_wanxiang` package
         # visible to invoke by name outside the frozen bundle's own import
         # machinery); __main__.py's own argv dispatch (see that module)
         # recognizes this flag identically either way.
         return [exe, BLE_DIAGNOSTICS_SUBPROCESS_FLAG, result_path]
-    return [exe, "-m", "motedeck", BLE_DIAGNOSTICS_SUBPROCESS_FLAG, result_path]
+    return [exe, "-m", "yaokong_wanxiang", BLE_DIAGNOSTICS_SUBPROCESS_FLAG, result_path]
 
 
 def build_vb_cable_loopback_subprocess_command(
@@ -515,7 +515,7 @@ def build_vb_cable_loopback_subprocess_command(
     return [
         exe,
         "-m",
-        "motedeck",
+        "yaokong_wanxiang",
         VB_CABLE_LOOPBACK_SUBPROCESS_FLAG,
         request_path,
         result_path,
@@ -543,7 +543,7 @@ def build_output_endpoint_preflight_subprocess_command(
     return [
         exe,
         "-m",
-        "motedeck",
+        "yaokong_wanxiang",
         OUTPUT_ENDPOINT_PREFLIGHT_SUBPROCESS_FLAG,
         request_path,
         result_path,
@@ -1245,7 +1245,7 @@ def _discover_ble_candidates_sync(
     """
 
     event = cancel_event if cancel_event is not None else threading.Event()
-    result_dir = tempfile.mkdtemp(prefix="motedeck-ble-diag-")
+    result_dir = tempfile.mkdtemp(prefix="yaokong_wanxiang-ble-diag-")
     result_path = os.path.join(result_dir, "verdict.json")
     try:
         command = build_ble_diagnostics_subprocess_command(result_path)
@@ -1598,7 +1598,7 @@ def _run_vb_cable_loopback_in_tempdir(
     bridge_guard_factory: Callable[[], object] = _vb_cable_bridge_exclusion_guard,
 ) -> Optional[CheckResult]:
     with bridge_guard_factory():
-        result_dir = tempfile.mkdtemp(prefix="motedeck-loopback-diag-")
+        result_dir = tempfile.mkdtemp(prefix="yaokong_wanxiang-loopback-diag-")
         request_path = os.path.join(result_dir, "request.json")
         result_path = os.path.join(result_dir, "result.json")
         try:
@@ -1720,7 +1720,7 @@ def _run_output_endpoint_preflight_in_tempdir(
     cancel_event: threading.Event,
     timeout: float,
 ) -> Optional[bool]:
-    result_dir = tempfile.mkdtemp(prefix="motedeck-endpoint-preflight-")
+    result_dir = tempfile.mkdtemp(prefix="yaokong_wanxiang-endpoint-preflight-")
     request_path = os.path.join(result_dir, "request.json")
     result_path = os.path.join(result_dir, "result.json")
     try:

@@ -6,9 +6,9 @@
 import asyncio, sys, threading, logging
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).with_name('upstream')))
-from motedeck.button_gesture import ButtonGestureDispatcher
-from motedeck.chromecast_client import Client, message
-from motedeck import remote_selection
+from yaokong_wanxiang.button_gesture import ButtonGestureDispatcher
+from yaokong_wanxiang.chromecast_client import Client, message
+from yaokong_wanxiang import remote_selection
 from supervisor import RuntimeStatus, Supervisor
 
 MAP = {'mic': 'voice', 'volume_mute': 'mute', 'input_source': 'input'}

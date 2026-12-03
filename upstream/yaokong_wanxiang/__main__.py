@@ -1,4 +1,4 @@
-"""``python -m motedeck`` (or the packaged versioned Windows executable,
+"""``python -m yaokong_wanxiang`` (or the packaged versioned Windows executable,
 built from the standalone ``src/launcher.py`` entry point - see XRBM-021):
 
 - (no args)     open the settings window - the DEFAULT double-click
@@ -32,7 +32,7 @@ built from the standalone ``src/launcher.py`` entry point - see XRBM-021):
 - ``--dry-run``   import every first-party module and exit 0, touching no
                    GUI, BLE, Raw Input, or audio device - the safe smoke
                   check build-candidate.ps1 and
-                  .github/workflows/windows-motedeck-ci.yml run against a
+                  .github/workflows/windows-yaokong_wanxiang-ci.yml run against a
                   freshly built artifact (XRBM-014 review RETRY P2 #3: a
                    build that produces an executable which cannot even be
                    launched is not caught by the PyInstaller build step
@@ -49,7 +49,7 @@ built from the standalone ``src/launcher.py`` entry point - see XRBM-021):
                   ``--help`` on purpose (XRBM-035 RETRY 1): the settings
                   window's "检查与修复" page's BLE candidate check
                   re-invokes this same entry point (source:
-                  ``sys.executable -m motedeck --diagnose-ble-candidates
+                  ``sys.executable -m yaokong_wanxiang --diagnose-ble-candidates
                   <result-path>``; frozen build: the packaged .exe
                   re-invoked with just the flag + path - see
                   ``windows_diagnostics.build_ble_diagnostics_subprocess_
@@ -181,13 +181,13 @@ def _print_help() -> None:
     print("See this package's README.md for supported capabilities and setup steps.")
     print()
     print("Usage:")
-    print("  python -m motedeck               open the settings window (default)")
-    print("  python -m motedeck --settings    open the settings window")
-    print("  python -m motedeck --background  start hidden in the notification area")
-    print("  python -m motedeck --bridge      start hidden and run the bridge")
-    print("  python -m motedeck --dry-run     import every module and exit 0 (CI smoke check)")
-    print("  python -m motedeck --version     print the application version and exit")
-    print("  python -m motedeck --help        show this message and exit 0")
+    print("  python -m yaokong_wanxiang               open the settings window (default)")
+    print("  python -m yaokong_wanxiang --settings    open the settings window")
+    print("  python -m yaokong_wanxiang --background  start hidden in the notification area")
+    print("  python -m yaokong_wanxiang --bridge      start hidden and run the bridge")
+    print("  python -m yaokong_wanxiang --dry-run     import every module and exit 0 (CI smoke check)")
+    print("  python -m yaokong_wanxiang --version     print the application version and exit")
+    print("  python -m yaokong_wanxiang --help        show this message and exit 0")
 
 
 def _print_version() -> None:
@@ -274,12 +274,12 @@ def _dry_run() -> int:
     # and exercise newly shipped modules even before another entry imports them.
     import importlib
     import pkgutil
-    import motedeck
+    import yaokong_wanxiang
 
-    for module in pkgutil.iter_modules(motedeck.__path__):
+    for module in pkgutil.iter_modules(yaokong_wanxiang.__path__):
         if not module.name.startswith("__"):
-            importlib.import_module(f"motedeck.{module.name}")
-    print("dry-run: all motedeck modules imported successfully")
+            importlib.import_module(f"yaokong_wanxiang.{module.name}")
+    print("dry-run: all yaokong_wanxiang modules imported successfully")
     return 0
 
 

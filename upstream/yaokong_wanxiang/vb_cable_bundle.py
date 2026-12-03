@@ -132,13 +132,13 @@ def _candidate_bundle_paths(filename: str) -> Iterator[Path]:
     output (``sys._MEIPASS``-relative); in a source checkout,
     ``build/fetch-vb-cable.ps1`` writes it under ``build/third_party/``
     (gitignored - see that directory's own ``.gitignore`` entry), relative
-    to this file's ``src/motedeck/`` parent's RC003-root grandparent.
+    to this file's ``src/yaokong_wanxiang/`` parent's RC003-root grandparent.
     """
 
     frozen_root = getattr(sys, "_MEIPASS", None)
     if frozen_root:
         yield Path(frozen_root) / "vb_cable_bundle" / filename
-    # src/motedeck/vb_cable_bundle.py -> rc003 root is parents[2].
+    # src/yaokong_wanxiang/vb_cable_bundle.py -> rc003 root is parents[2].
     yield Path(__file__).resolve().parents[2] / "build" / "third_party" / filename
 
 
@@ -268,7 +268,7 @@ def extract_bundle(
                 "refusing to extract an incomplete/unexpected package"
             )
 
-        extract_dir = Path(tempfile.mkdtemp(prefix="motedeck_vbcable_"))
+        extract_dir = Path(tempfile.mkdtemp(prefix="yaokong_wanxiang_vbcable_"))
         resolved_root = extract_dir.resolve()
         try:
             for info in infos:

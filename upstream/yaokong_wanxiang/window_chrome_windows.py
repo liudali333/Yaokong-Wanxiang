@@ -250,7 +250,7 @@ def _shortcut_locations() -> list[Path]:
     return roots
 
 
-def _motedeck_shortcuts() -> list[Path]:
+def _yaokong_wanxiang_shortcuts() -> list[Path]:
     shortcuts: list[Path] = []
     for root in _shortcut_locations():
         if not root.is_dir():
@@ -266,7 +266,7 @@ def _refresh_shell_icons() -> None:
     """让资源管理器重新读快捷方式图标，并重建图标缓存。"""
 
     shell32 = ctypes.windll.shell32
-    for shortcut in _motedeck_shortcuts():
+    for shortcut in _yaokong_wanxiang_shortcuts():
         try:
             # 更新时间戳，让按文件缓存的图标失效。
             os.utime(shortcut, None)

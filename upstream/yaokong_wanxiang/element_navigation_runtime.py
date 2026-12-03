@@ -43,7 +43,7 @@ def _emit_diagnostic(event: str, **fields: Any) -> None:
         "element_navigation_cleanup",
     }:
         try:
-            logging.getLogger("motedeck").info(
+            logging.getLogger("yaokong_wanxiang").info(
                 "element navigation lifecycle: event=%s runtime=%s command=%s "
                 "outcome=%s error_type=%s error_code=%s cause_type=%s cause_code=%s failures=%s",
                 event, fields.get("navigation_runtime_id"), fields.get("command"),
