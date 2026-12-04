@@ -36,19 +36,21 @@
 
 ## 使用
 
-需要 Windows、Python 3.12 和已配对的兼容遥控器。运行 `install.cmd` 安装依赖，之后双击 `启动遥控万象.vbs`；也可安装 `requirements.txt` 后运行 `python app.py`。
+需要 64 位 Windows 和已配对的兼容遥控器。下载并解压完整项目后，双击 `启动遥控万象.vbs`：首次启动会优先使用已安装的 64 位 Python 3.12 创建项目内的 `.venv`，并联网安装依赖；找不到兼容版本时，会下载 Python 到项目内的 `.runtime` 并安装依赖，完成后启动程序；之后可直接双击启动。首次安装可能需要几分钟，请勿关闭安装窗口。若安装失败，请检查网络后再次双击；也可单独运行 `install.cmd` 重试。无需预先安装 Python 或管理员权限（可选驱动安装除外）。
+
+请将项目解压到当前用户可写入的目录，不要直接在压缩包中运行。开发者也可以使用 Python 3.12 虚拟环境安装 `requirements.txt`，然后运行 `python app.py`。
 
 1. 在 Windows 蓝牙设置中配对遥控器，启动应用的接收服务。
 2. 在“按键”页面选择按键和手势，添加应用、系统控制或录制操作并保存。测试页处于前台时按键用于测试；切到目标应用后执行绑定。
 3. 选择录制后先切到目标应用，按 F8 开始，再按 F8 结束并命名。回放时请确认窗口与屏幕位置；F9 可请求停止。
 4. 语音依赖设备兼容性与音频配置；按键接收和语音是两条独立链路。
 
-默认使用 SendInput。WinUHid 是可选驱动，公开仓库不含其驱动二进制。VB-CABLE 为第三方软件，安装及分发限制见 [第三方说明](THIRD_PARTY.md)。
+默认使用 SendInput。WinUHid 是可选驱动，公开仓库不含其驱动二进制。VB-CABLE 为第三方软件，安装及分发限制见 [VibeMote 第三方说明](vibemote/THIRD-PARTY-NOTICES.md)。
 
 ## 测试与许可
 
 运行 `python -m unittest discover -q`；`python app.py --smoke` 可做启动检查。自动化测试不代替遥控器、蓝牙、音频和目标应用实机验证。
 
-整合代码按 [GPL-3.0](LICENSE) 发布，保留 MoteDeck 和 VibeMote 许可与归属，详见 [第三方说明](THIRD_PARTY.md)。第三方驱动安装和分发授权仍需正式发布前核验。
+整合代码按 [GPL-3.0](LICENSE) 发布，保留 MoteDeck 和 VibeMote 许可与归属，详见 [VibeMote 第三方说明](vibemote/THIRD-PARTY-NOTICES.md)。第三方驱动安装和分发授权仍需正式发布前核验。
 
 本地配置可能包含联系人、键盘录制内容、屏幕坐标和程序路径，日志可能包含蓝牙地址。仓库忽略这些运行文件，公开前仍应检查每个待提交文件。
