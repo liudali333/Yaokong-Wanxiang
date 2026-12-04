@@ -46,7 +46,19 @@ SYSTEM_CONTROLS = (
     ('sys_arrow_right', '方向右',        '<right>'),
     ('sys_copy',        '复制',          '<ctrl>+c'),
     ('sys_paste',       '粘贴',          '<ctrl>+v'),
+    ('sys_select_all',  '全选',          '<ctrl>+a'),
+    ('sys_find',        '查找',          '<ctrl>+f'),
+    ('sys_maximize',    '窗口最大化',    '<cmd>+<up>'),
+    ('sys_force_refresh', '强制刷新',    '<ctrl>+<shift>+r'),
 )
+
+# 仅限制添加对话框的选项；旧动作继续保留，避免破坏已有配置。
+SYSTEM_CONTROL_OPTIONS = (
+    'sys_vol_up', 'sys_vol_down', 'sys_mute', 'sys_copy', 'sys_paste',
+    'sys_select_all', 'sys_find', 'sys_switch', 'sys_taskview',
+    'sys_maximize', 'sys_screenshot', 'sys_force_refresh',
+)
+
 
 
 def system_actions():
@@ -84,7 +96,7 @@ def _actions():
 def defaults():
     actions = _actions()
     bindings = {key + '.single': key if key in actions else 'none' for key in KEYS}
-    bindings.update({'voice.single': 'sys_input_language', 'voice.long': 'voice'})
+    bindings.update({'voice.single': 'none', 'voice.long': 'voice'})
     bindings.update({'ok.single':'sys_enter', 'back.single':'sys_backspace',
                      'home.single':'sys_taskview', 'mute.single':'sys_mute',
                      'volume_up.single':'sys_vol_up', 'volume_down.single':'sys_vol_down',

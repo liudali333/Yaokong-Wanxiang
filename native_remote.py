@@ -56,12 +56,15 @@ class Receiver:
     def edge(self, edge):
         if self.cancel.is_set():
             return
+        key = MAP.get(edge.button, edge.button)
         if edge.action == 'down':
-            self.on_press(MAP.get(edge.button, edge.button))
-            self.gestures.press(edge.button)
+            self.on_press(key)
+            if key != 'voice':
+                self.gestures.press(edge.button)
         elif edge.action == 'up':
-            self.on_release(MAP.get(edge.button, edge.button))
-            self.gestures.release(edge.button)
+            self.on_release(key)
+            if key != 'voice':
+                self.gestures.release(edge.button)
         elif edge.action == 'cancel':
             self.gestures.reset()
 
