@@ -1,13 +1,11 @@
 @echo off
 cd /d "%~dp0"
-if not exist .venv\Scripts\python.exe py -3.12 -m venv .venv
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\install-local-python.ps1"
 if errorlevel 1 goto failed
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-if errorlevel 1 goto failed
-echo Installation complete. Open "启动遥控万象.vbs" to start.
+echo Installation complete.
 pause
 exit /b 0
 :failed
-echo Installation failed. Check the messages above.
+echo Installation failed. Check your network connection and the message above, then retry.
 pause
 exit /b 1
