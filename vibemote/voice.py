@@ -395,7 +395,7 @@ class Sink:
     """把 PCM 写进虚拟声卡的输出端点（CABLE Input）。
 
     用 RawOutputStream + 阻塞写：不需要 numpy，也不需要处理回调缓冲区类型。
-    待播缓冲刻意留小（~200ms）—— 采集和播放是两个独立时钟，
+    待播缓冲上限约 800ms，用于吸收蓝牙音频突发—— 采集和播放是两个独立时钟，
     速率微差会让积压一路涨，延迟就变成「听到几百毫秒前的声音」。
     """
 
@@ -408,7 +408,7 @@ class Sink:
         self.on_pcm = on_pcm
         self.lock = threading.Lock()
         self.buf = bytearray()
-        self.max_bytes = int(SR_OUT * 0.2) * 4      # 200ms 立体声 int16
+        self.max_bytes = int(SR_OUT * 0.8) * 4      # 800ms 立体声 int16
         self.stream = None
         self.thread = None
         self.run_flag = threading.Event()
@@ -443,7 +443,9 @@ class Sink:
                     data = bytes(self.buf[:chunk])
                     del self.buf[:chunk]
                 else:
-                    data = silent
+                    # 不足一个输出块时保留已有音频，补静音而不是一直等待。
+                    data = bytes(self.buf) + silent[len(self.buf):]
+                    self.buf.clear()
                     self.underruns += 1
             try:
                 self.stream.write(data)
@@ -1620,6 +1622,7 @@ class VoiceRole(threading.Thread):
                 self._log(f"语音诊断：包长度 {sorted(self._audio_sizes)} 字节，首包延迟 {first_delay:.2f}s，音频跨度 {audio_span:.2f}s，末包至松开 {last_delay:.2f}s，最大间隔 {self._audio_max_gap*1000:.0f}ms")
             if elapsed>1.5 and audio_seconds<elapsed*0.7:
                 self._log("语音：音频数据不足，请检查蓝牙适配器和连接；录音回放也会缺少这部分声音。")
+                self._emit('status', {'ready': True, 'note': '语音音频接收不完整，请检查蓝牙连接和适配器。'})
             if n < 20:
                 # 按键通了、但遥控器没送音频 —— 这是另一类问题（没真正进录音态），
                 # 跟「语音键读不到」完全不是一回事，日志里必须分开说。

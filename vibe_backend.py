@@ -27,6 +27,7 @@ class Vibe:
             logging.getLogger('daly.vibe').info('status ready=%s note=%s',payload.get('ready'),payload.get('note',''));self.status(str(payload.get('note','状态更新')))
         elif kind=='key':
             key={'volup':'volume_up','voldown':'volume_down'}.get(payload['id'],payload['id'])
+            key=MAP.get(key,key)
             if key=='voice':
                 if payload['down']: self.on_press(key)
                 else: self.on_release(key)
@@ -37,7 +38,7 @@ class Vibe:
     def start_voice(self,address,output_choice=None):
         if self.voice and self.voice.is_alive(): raise RuntimeError('语音服务已经启动')
         # No automatic shortcut injection, no relay of the computer microphone, no Bluetooth reset.
-        self.voice=voice.VoiceRole(self.event,addr=address,audio={'output_choice':output_choice},voice_spec={'mode':'hold','key':'','mods':[],'auto_unstick':False},relay=False)
+        self.voice=voice.VoiceRole(self.event,addr=address,audio={'output_choice':output_choice, 'agc':False, 'gain':4.0},voice_spec={'mode':'hold','key':'','mods':[],'auto_unstick':False},relay=False)
         self.voice.recover_input=self._recover_input
         self.voice.test_audio_callback=getattr(self,'test_audio_callback',lambda data:None)
         self.voice.start()
@@ -54,7 +55,7 @@ class Vibe:
         if self.tap:self.tap.stop()
     def _recover_input(self):
         with self._tap_lock:
-            if self._stopping:return False
+            if self._stopping or not self.tap:return False
             old=self.tap
             if old:
                 old.stop()
