@@ -19,3 +19,4 @@ winuhid/*.inf
 集成进度.md
 VERIFICATION.md
 启动 Daly Deck.vbs
+.runtime/
