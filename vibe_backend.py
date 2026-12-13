@@ -10,7 +10,7 @@ MAP = {'mic': 'voice', 'volume_mute': 'mute', 'input_source': 'input'}
 TRIGGER = {'single_click': 'single', 'double_click': 'double', 'long_press': 'long'}
 
 class Vibe:
-    def __init__(self, emit, status, on_press=None, on_release=None):
+    def __init__(self, emit, status, on_press=None, on_release=None, *, configured=None):
         self.emit=emit;self.status=status;self.voice=None;self.tap=None
         self._tap_lock=threading.Lock();self._stopping=False
         self.on_press=on_press or (lambda key:None)
@@ -18,7 +18,7 @@ class Vibe:
         # 只需要手势识别器本身。不要 new Receiver：那会重写运行态文件，
         # 还创建一套永远不启动的 Supervisor，污染主界面的连接状态。
         self.gesture=ButtonGestureDispatcher(
-            is_action_configured=lambda k, t: True,
+            is_action_configured=lambda k, t: configured is None or configured(MAP.get(k, k), TRIGGER[t.value]),
             on_trigger=lambda k, t: self.emit(MAP.get(k, k), TRIGGER[t.value]))
     def event(self,kind,payload):
         if kind=='log':
@@ -29,16 +29,19 @@ class Vibe:
             key={'volup':'volume_up','voldown':'volume_down'}.get(payload['id'],payload['id'])
             key=MAP.get(key,key)
             if key=='voice':
+                if payload.get('cancel'):
+                    self.on_release('voice_cancel')
+                    return
                 if payload['down']: self.on_press(key)
                 else: self.on_release(key)
                 return
             if not self.tap:return
             if payload['down']: self.on_press(key);self.gesture.press(key)
             else: self.gesture.release(key)
-    def start_voice(self,address,output_choice=None):
+    def start_voice(self,address,output_choice=None,low_bandwidth=False,transport='winrt'):
         if self.voice and self.voice.is_alive(): raise RuntimeError('语音服务已经启动')
         # No automatic shortcut injection, no relay of the computer microphone, no Bluetooth reset.
-        self.voice=voice.VoiceRole(self.event,addr=address,audio={'output_choice':output_choice, 'agc':False, 'gain':4.0},voice_spec={'mode':'hold','key':'','mods':[],'auto_unstick':False},relay=False)
+        self.voice=voice.VoiceRole(self.event,addr=address,audio={'transport':transport,'defer_output':True,'low_bandwidth':low_bandwidth,'output_choice':output_choice, 'agc':False, 'gain':4.0},voice_spec={'mode':'hold','key':'','mods':[],'auto_unstick':False},relay=False)
         self.voice.recover_input=self._recover_input
         self.voice.test_audio_callback=getattr(self,'test_audio_callback',lambda data:None)
         self.voice.start()
@@ -104,6 +107,6 @@ class Vibe:
             rows.append({
                 'index':i,'name':name,'hostapi':hostapi,'direction':direction,
                 'is_cable':is_cable,'write':i==write_idx,'read':i==read_idx,
-                'writable':n_out>0,'channels':n_in if n_in else n_out,
+                'readable':n_in>0,'writable':n_out>0,'channels':n_in if n_in else n_out,
             })
         return rows,write_idx,read_idx

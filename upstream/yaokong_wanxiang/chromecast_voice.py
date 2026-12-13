@@ -25,14 +25,15 @@ TAP_MAX_SECONDS = .35
 # Google initialization is explicit on every receiver connection. The runtime
 # below implements v1.0, 16-kHz ADPCM and physical hold-to-talk streams only.
 GET_CAPABILITIES = bytes((0x0a, 1, 0, 0, 2, 3))
+GET_CAPABILITIES_8K = bytes((0x0a, 1, 0, 0, 1, 3))
 CAPABILITIES_TIMEOUT = 3.0
 
 
-def supported_capabilities(payload):
+def supported_capabilities(payload, *, codec_mask=2):
     # Some 18D1:9450 REV 0110 remotes append a trailing byte to the 9-byte v1.0
     # CAPS reply; only the fixed leading fields are checked, extras are ignored.
     return (isinstance(payload, bytes) and len(payload) >= 9
-            and payload[:3] == b"\x0b\x01\x00" and payload[3] & 2 != 0
+            and payload[:3] == b"\x0b\x01\x00" and payload[3] & codec_mask != 0
             and payload[4] == 3 and 1 <= int.from_bytes(payload[5:7], "big") <= 512)
 
 

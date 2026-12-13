@@ -34,7 +34,7 @@ async def discover():
 
 
 class Receiver:
-    def __init__(self, emit, status, on_press=None, on_release=None, *, status_path=None):
+    def __init__(self, emit, status, on_press=None, on_release=None, *, status_path=None, configured=None):
         self.emit = emit
         self.status = status
         self.on_press = on_press or (lambda key: None)
@@ -44,7 +44,7 @@ class Receiver:
         self.cancel = threading.Event()
         self.thread = None
         self.gestures = ButtonGestureDispatcher(
-            is_action_configured=lambda k, t: True,
+            is_action_configured=lambda k, t: configured is None or configured(MAP.get(k, k), TRIGGER[t.value]),
             on_trigger=lambda k, t: self.emit(MAP.get(k, k), TRIGGER[t.value]))
         self.runtime = RuntimeStatus(
             Path(status_path) if status_path else Path(__file__).with_name('daly-runtime-status.json'))

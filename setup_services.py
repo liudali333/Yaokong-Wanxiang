@@ -15,13 +15,17 @@ def _cached_installer():
     return str(exe) if exe.is_file() else None
 
 
-def download_installer(progress, uninstall=False):
+def download_installer(progress, uninstall=False, *, vac=False):
     if os.name!='nt': raise RuntimeError('仅支持 Windows')
-    target=Path(tempfile.mkdtemp(prefix='daly-vbcable-')); archive=target/'driver.zip'
-    progress('正在从 VB-Audio 官方网站下载…')
-    request=urllib.request.Request(OFFICIAL_URL,headers={'User-Agent':'DalyDeck/1.0'})
+    CACHE.mkdir(exist_ok=True)
+    target=Path(tempfile.mkdtemp(dir=CACHE)); archive=target/'driver.zip'
+    url='https://software.muzychenko.net/freeware/vac471lite.zip' if vac else OFFICIAL_URL
+    progress('正在从官网下载驱动…')
+    headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+             'Referer':'https://vac.muzychenko.net/en/download.htm'} if vac else {'User-Agent':'DalyDeck/1.0'}
+    request=urllib.request.Request(url,headers=headers)
     with urllib.request.urlopen(request, timeout=30) as source, archive.open('wb') as out:
-        if not source.geturl().lower().startswith('https://download.vb-audio.com/'): raise ValueError('下载地址发生非官方跳转')
+        if not source.geturl().startswith(url.rsplit('/',1)[0]+'/'): raise ValueError('下载地址发生非官方跳转')
         size=0
         while True:
             chunk=source.read(65536)
@@ -29,6 +33,8 @@ def download_installer(progress, uninstall=False):
             size+=len(chunk)
             if size>20_000_000:raise ValueError('安装包大小异常')
             out.write(chunk)
+    if vac and hashlib.sha256(archive.read_bytes()).hexdigest()!='1ed42a7e763bf6237438fb62191ae88b2922f014b37658b29d7801d72c9d5357':
+        raise ValueError('VAC Lite 安装包校验失败，已停止安装。')
     with zipfile.ZipFile(archive) as z:
         entries=z.infolist()
         if sum(i.file_size for i in entries)>50_000_000:raise ValueError('解压大小异常')
@@ -36,6 +42,10 @@ def download_installer(progress, uninstall=False):
             path=(target/info.filename).resolve()
             if not path.is_relative_to(target.resolve()):raise ValueError('压缩包路径异常')
         z.extractall(target)
+    if vac:
+        progress('校验通过，正在打开 VAC Lite 安装程序…')
+        os.startfile(str(target/'setup64.exe'),'runas',cwd=str(target))
+        return '请在 VAC 安装向导中完成安装，重启后在语音页选择 VAC。'
     candidates=list(target.rglob('VBCABLE_Setup_x64.exe'))
     if len(candidates)!=1:raise ValueError('未找到唯一的官方 x64 安装程序')
     exe=candidates[0]
@@ -207,3 +217,11 @@ def vb_cable_state():
 
 def vb_cable_install(progress=None):
     return download_installer(progress or (lambda text:None))
+
+def vac_state():
+    try:
+        import sounddevice as sd
+        devices=[d for d in sd.query_devices() if 'virtual audio cable' in d['name'].casefold()]
+        return any(d['max_output_channels'] for d in devices) and any(d['max_input_channels'] for d in devices)
+    except Exception:
+        return None

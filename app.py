@@ -7,7 +7,7 @@ from voice_test import VoiceTest
 from PySide6.QtCore import Qt, QTimer, QObject, Signal, QRectF, QPointF, QEvent, QSize, QByteArray, QFileInfo
 from PySide6.QtGui import QPainter, QColor, QPen, QLinearGradient, QRadialGradient, QFont, QIcon, QPixmap, QPainterPath, QRegion
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QPushButton,QToolButton,QComboBox,QLabel,QTextEdit,QDialog,QSystemTrayIcon,QMenu,QStyle,QMessageBox,QFrame,QInputDialog,QTabWidget,QScrollArea,QFileDialog,QStatusBar,QLineEdit,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QFileIconProvider,QListWidget,QListWidgetItem,QSizePolicy
+from PySide6.QtWidgets import QApplication,QCheckBox,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QPushButton,QToolButton,QComboBox,QLabel,QTextEdit,QDialog,QSystemTrayIcon,QMenu,QStyle,QMessageBox,QFrame,QInputDialog,QTabWidget,QScrollArea,QFileDialog,QStatusBar,QLineEdit,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QFileIconProvider,QListWidget,QListWidgetItem,QSizePolicy
 from pynput.keyboard import GlobalHotKeys, Controller, HotKey, Key, Listener
 from core import (KEYS, LABELS, GESTURES, GESTURE_LABELS, DEFAULT_INJECT_MODE,
                   DEFAULT_IME_VOICE_HOTKEY, SYSTEM_CONTROLS, SYSTEM_CONTROL_OPTIONS, system_actions,
@@ -28,54 +28,12 @@ class Bridge(QObject):
     key_pressed=Signal(str)
     voice_pressed=Signal()
     voice_released=Signal()
+    voice_cancelled=Signal()
     playback_error=Signal(str)
     voice_done=Signal()
     macro_finished=Signal(str)
 
-APP_STYLE = """
-QMainWindow,QDialog {background:#f3f5f9;color:#202b40;}
-QToolButton#windowMinimize {background:#e8edf6;color:#445778;border:0;border-radius:10px;font-size:22px;font-weight:600;}
-QToolButton#windowMinimize:hover {background:#d8e3f5;color:#1c426f;}
-QLabel#battery {color:#dce9ff;font-size:13px;font-weight:700;padding:8px 12px;background:#304561;border-radius:10px;}
-QTabWidget::pane {border:0;background:#f3f5f9;}
-QFrame#sidebar {background:#202b40;border-right:1px solid #141414;}
-QLabel#logo {background:#4e79ad;color:#fff;font-weight:700;font-size:17px;border-radius:9px;min-height:36px;max-width:60px;min-width:58px;font-size:15px;}
-QToolButton#navButton {border:0;border-left:3px solid transparent;background:transparent;min-height:64px;min-width:62px;color:#9ba49d;font-family:'Microsoft YaHei';font-size:11px;padding:7px 0 5px;}
-QToolButton#navButton:hover {color:#fff;background:#2d405b;}
-QToolButton#navButton:checked {background:#304661;color:#fff;font-weight:700;border-left:3px solid #4e79ad;}
-QStatusBar {background:#fff;border-top:1px solid #e3e4df;color:#56605a;font-family:'Microsoft YaHei';font-size:11px;}
-QStatusBar::item {border:0;}
-QFrame#hero {background:#202b40;border-radius:15px;min-height:112px;}
-QLabel#heroTitle {color:#fff;font-size:22px;font-weight:700;}
-QLabel#heroSmall {color:#b9c3bd;}
-QFrame#surface {background:#fff;border:1px solid #e3e4df;border-radius:12px;min-height:70px;}
-QLabel#cardTitle {font-size:15px;font-weight:700;color:#202b40;}
-QLabel#section {color:#78837c;font-size:12px;font-weight:700;letter-spacing:1px;}
-QLabel#brand {font-size:11px;font-weight:700;color:#8b948d;letter-spacing:2px;}
-QLabel {color:#202b40;font-family:'Microsoft YaHei';font-size:12px;}
-QLabel#heading {font-size:24px;font-weight:700;color:#202b40;}
-QLabel#muted {color:#8b948d;font-size:11px;}
-QLabel#statusChip {color:#2f6a70;background:#e6f1f1;border:1px solid #c5dedf;border-radius:14px;padding:5px 12px;}
-QFrame#mapping {background:#ffffff;border:1px solid #e2e8f1;border-radius:12px;}
-QPushButton,QComboBox {font-family:'Microsoft YaHei';font-size:12px;color:#202b40;background:#fff;border:1px solid #dcdfd9;border-radius:8px;padding:7px 10px;min-height:30px;}
-QPushButton:hover {background:#eef5f4;border-color:#4e79ad;}
-QPushButton:disabled,QComboBox:disabled {background:#f1f2ef;color:#a5aca6;border-color:#e3e4df;}
-QPushButton#primary {background:#4e79ad;color:#fff;border-color:#4e79ad;font-weight:700;}
-QLabel#driverStatus {color:#5a635c;font-size:12px;}
-QLabel#driverStatus[installed="true"] {color:#2e8b57;font-weight:700;}
-QPushButton#uninstall {background:#fff;color:#637b9d;border-color:#e3c4c4;font-weight:700;}
-QPushButton#uninstall:hover {background:#fdf0f0;border-color:#637b9d;}
-QPushButton#serviceStop {background:#637b9d;color:#fff;border-color:#637b9d;font-weight:700;}
-QPushButton#serviceStop:hover {background:#516d92;border-color:#516d92;}
-QPushButton#primary:hover {background:#3d6595;border-color:#3d6595;}
-QPushButton#keyname {background:#eaf0f9;border:1px solid #dbe5f2;border-radius:9px;font-weight:700;padding:9px 2px;color:#344e73;}
-QPushButton#mappingAction {background:#f6f8fc;border:1px solid #e6ecf4;color:#364761;padding:6px 2px;min-height:34px;border-radius:8px;text-align:center;}
-QPushButton#mappingAction:hover {background:#eaf2ff;border-color:#88a9d4;color:#254b7b;}
-QComboBox::drop-down {border:0;width:22px;}
-QComboBox QAbstractItemView {background:#fff;border:1px solid #dcdfd9;selection-background-color:#4e79ad;selection-color:#fff;outline:0;}
-QTextEdit {background:#fff;border:1px solid #e3e4df;border-radius:8px;color:#56605a;padding:6px;}
-QScrollArea {border:0;background:#f3f5f9;}
-"""
+from glass_theme import APP_STYLE, GlassCanvas
 
 _ICON_PATHS = {
     'remote_home': '<path d="M3 11.5 12 3l9 8.5h-2v9h-5v-6h-4v6H5v-9z" fill="COLOR" stroke="none"/>',
@@ -145,9 +103,9 @@ class BatteryGauge(QWidget):
 
     def paintEvent(self, event):
         p=QPainter(self);p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor('#9cb3d0'), 1.5));p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor('#d4e6ff'), 1.5));p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(QRectF(1, 3, 41, 18), 4, 4)
-        p.setPen(Qt.NoPen);p.setBrush(QColor('#9cb3d0'));p.drawRoundedRect(QRectF(43, 9, 3, 6), 1, 1)
+        p.setPen(Qt.NoPen);p.setBrush(QColor('#d4e6ff'));p.drawRoundedRect(QRectF(43, 9, 3, 6), 1, 1)
         if self.level is not None and self.level > 0:
             color='#ef9e86' if self.level <= 20 else '#8bd4ba'
             p.setBrush(QColor(color));p.drawRoundedRect(QRectF(4, 6, 35*self.level/100, 12), 2, 2)
@@ -183,8 +141,8 @@ class RemoteView(QWidget):
         # Right-side volume rocker sits behind the body, like the physical remote.
         for key,y in (('volume_up',146),('volume_down',190)):
             selected=key==self.current
-            p.setPen(QPen(QColor('#4e79ad' if selected else '#c1c9d2'),1))
-            p.setBrush(QColor('#4e79ad' if selected else '#e1e7ee'))
+            p.setPen(QPen(QColor('#096ade' if selected else '#c1c9d2'),1))
+            p.setBrush(QColor('#096ade' if selected else '#e1e7ee'))
             p.drawRoundedRect(QRectF(238,y,20,39),8,8)
         p.setPen(Qt.NoPen); p.setBrush(QColor('#d9ddd6')); p.drawRoundedRect(QRectF(36,17,218,550),105,105)
         grad=QLinearGradient(45,20,240,560); grad.setColorAt(0,QColor('#ffffff'));grad.setColorAt(1,QColor('#eef1ec'))
@@ -196,10 +154,10 @@ class RemoteView(QWidget):
             selected=key==self.current; direction=key in ('up','down','left','right')
             if not direction or selected:
                 if selected:
-                    p.setBrush(Qt.NoBrush); p.setPen(QPen(QColor('#4e79ad'),2))
+                    p.setBrush(Qt.NoBrush); p.setPen(QPen(QColor('#096ade'),2))
                     p.drawEllipse(QPointF(x,y),radius+3,radius+3)
-                fill='#4e79ad' if selected else '#202b40' if key=='voice' else '#ffffff'
-                p.setBrush(QColor(fill)); p.setPen(QPen(QColor('#4e79ad' if selected else '#dcdfd9'),1))
+                fill='#096ade' if selected else '#202b40' if key=='voice' else '#ffffff'
+                p.setBrush(QColor(fill)); p.setPen(QPen(QColor('#096ade' if selected else '#dcdfd9'),1))
                 p.drawEllipse(QPointF(x,y),radius,radius)
             ink=QColor('#ffffff' if selected or key=='voice' else '#39454a')
             if key=='power':
@@ -306,7 +264,7 @@ class HotkeyDialog(QDialog):
         hint = QLabel('按下要绑定的组合键（例如 Ctrl+Win 或 Ctrl+Shift+H），松开后自动录入。按 Ctrl+Win 时开始菜单可能弹出，属正常现象。')
         hint.setWordWrap(True); hint.setObjectName('muted'); box.addWidget(hint)
         self.view = QLabel('请按下组合键并松开…   Esc 取消')
-        self.view.setStyleSheet('font-size:18px;font-weight:700;color:#4e79ad;padding:12px;background:#f1f5f4;border-radius:8px;')
+        self.view.setStyleSheet('font-size:18px;font-weight:700;color:#096ade;padding:12px;background:#f1f5f4;border-radius:8px;')
         self.view.setAlignment(Qt.AlignCenter); box.addWidget(self.view)
         current_label = QLabel('当前：'+current); current_label.setObjectName('muted'); box.addWidget(current_label)
         self.captured.connect(self._finish)
@@ -461,6 +419,7 @@ class ContactMarquee(QWidget):
         self.message='有使用问题以及功能建议请联系微信 liudali365'
         self.offset=0
         self.setMinimumWidth(120)
+        self.setMinimumHeight(30)
         self.setToolTip(self.message)
         self.timer=QTimer(self);self.timer.timeout.connect(self.advance);self.timer.start(40)
     def advance(self):
@@ -496,7 +455,9 @@ class Window(QMainWindow):
             self.config_error=str(e)
         self.process=''; self.listener=None; self._voice_hold=None
         self._voice_pressed=False;self._voice_long=False
-        self._voice_release_timer=QTimer(self);self._voice_release_timer.setSingleShot(True);self._voice_release_timer.setInterval(300);self._voice_release_timer.timeout.connect(self._finish_voice_release)
+        self._voice_buffer_timer=QTimer(self);self._voice_buffer_timer.setSingleShot(True)
+        self._voice_buffer_timer.timeout.connect(self._send_buffered_voice)
+        self._voice_release_timer=QTimer(self);self._voice_release_timer.setSingleShot(True);self._voice_release_timer.setTimerType(Qt.TimerType.PreciseTimer);self._voice_release_timer.setInterval(300);self._voice_release_timer.timeout.connect(self._finish_voice_release)
         self._voice_timer=QTimer(self);self._voice_timer.setSingleShot(True);self._voice_timer.setInterval(1800);self._voice_timer.timeout.connect(self._voice_long_press)
         self.bridge=Bridge(); self.bridge.event.connect(self.dispatch); self.bridge.native_status.connect(self.native_status)
         self.bridge.voice_done.connect(lambda:setattr(self,'_voice_starting',False))
@@ -505,22 +466,24 @@ class Window(QMainWindow):
         self._sequence_waiting=False
         self.bridge.voice_pressed.connect(self.voice_key_down)
         self.bridge.voice_released.connect(self.voice_key_up)
+        self.bridge.voice_cancelled.connect(lambda:self.voice_key_up(cancel=True))
         from native_remote import Receiver
         self.bridge.key_pressed.connect(self.flash_remote)
         self.receiver=Receiver(self.bridge.event.emit,self.bridge.native_status.emit,
-                               self._remote_key_press,self._remote_key_release)
+                               self._remote_key_press,self._remote_key_release,configured=self._gesture_configured)
         self.native_text='未连接遥控器'
         self.vibe=None
         self.voice_test=VoiceTest();self.recording=None; self.cancel_play=threading.Event(); self.playing=False
-        shell=QWidget(); self.setCentralWidget(shell);shell_layout=QHBoxLayout(shell);shell_layout.setContentsMargins(0,0,0,0);shell_layout.setSpacing(0)
-        sidebar=QFrame();sidebar.setObjectName('sidebar');sidebar.setFixedWidth(78);nav=QVBoxLayout(sidebar);nav.setContentsMargins(8,24,8,20);nav.setSpacing(12)
-        brand=QLabel();brand.setAlignment(Qt.AlignCenter);brand.setFixedHeight(62);brand.setPixmap(make_icon('tray',size=48).pixmap(QSize(48,48)));brand.setToolTip('Yaokong-Wanxiang');nav.addWidget(brand)
+        shell=GlassCanvas(); self.setCentralWidget(shell);shell_layout=QHBoxLayout(shell);shell_layout.setContentsMargins(0,0,0,0);shell_layout.setSpacing(0)
+        sidebar=QFrame();sidebar.setObjectName('sidebar');sidebar.setFixedWidth(88);nav=QVBoxLayout(sidebar);nav.setContentsMargins(8,24,8,20);nav.setSpacing(12)
+        brand=QLabel();brand.setAlignment(Qt.AlignCenter);brand.setFixedSize(68,62);brand.setPixmap(make_icon('tray',size=48).pixmap(QSize(48,48)));brand.setToolTip('Yaokong-Wanxiang');nav.addWidget(brand,0,Qt.AlignHCenter)
         self.tabs=QTabWidget();self.tabs.tabBar().hide();shell_layout.addWidget(sidebar);shell_layout.addWidget(self.tabs,1)
         self.nav_buttons=[]
         for index,label in enumerate(['连接','按键','语音']):
             button=QToolButton();button.setText(label);button.setCheckable(True);button.setObjectName('navButton')
-            button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon);button.setIconSize(QSize(22,22))
-            button.clicked.connect(lambda checked=False,i=index:self.tabs.setCurrentIndex(i));nav.addWidget(button);self.nav_buttons.append(button)
+            button.setFixedSize(68,76);button.setAutoExclusive(True)
+            button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon);button.setIconSize(QSize(24,24))
+            button.clicked.connect(lambda checked=False,i=index:self.tabs.setCurrentIndex(i));nav.addWidget(button,0,Qt.AlignHCenter);self.nav_buttons.append(button)
         nav.addStretch();self.tabs.currentChanged.connect(self.page_changed)
         connect=QWidget();connect_box=QVBoxLayout(connect);connect_box.setContentsMargins(32,24,32,20);connect_box.setSpacing(14)
         mark=QLabel('Yaokong-Wanxiang');mark.setObjectName('brand');connect_box.addWidget(mark)
@@ -529,7 +492,7 @@ class Window(QMainWindow):
         title_row.addStretch()
         hero=QFrame();hero.setObjectName('hero');hero_box=QHBoxLayout(hero);hero_box.setContentsMargins(28,22,28,22);hero_box.setSpacing(26);connect_box.addWidget(hero)
         hero_left=QVBoxLayout();hero_left.setSpacing(7);hero_box.addLayout(hero_left,1)
-        hero_caption=QLabel('设备连接');hero_caption.setStyleSheet('color:#9cb3d0;font-size:12px;font-weight:600;');hero_left.addWidget(hero_caption)
+        hero_caption=QLabel('设备连接');hero_caption.setStyleSheet('color:#d4e6ff;font-size:12px;font-weight:600;');hero_left.addWidget(hero_caption)
         self.pair_status=QLabel('蓝牙状态：正在检查');self.pair_status.setStyleSheet('color:#ffffff;font-size:16px;font-weight:700;');self.pair_status.setWordWrap(True);hero_left.addWidget(self.pair_status)
         self.device_status=QLabel();self.device_status.hide()
         self.retry_status=QLabel('重连状态：待命');self.retry_status.setObjectName('heroSmall');self.retry_status.setWordWrap(True);hero_left.addWidget(self.retry_status)
@@ -538,7 +501,7 @@ class Window(QMainWindow):
         battery_row=QHBoxLayout();battery_row.setSpacing(10);hero_actions.addLayout(battery_row)
         self.battery_gauge=BatteryGauge();battery_row.addWidget(self.battery_gauge)
         battery_text=QVBoxLayout();battery_text.setSpacing(2);battery_row.addLayout(battery_text)
-        battery_title=QLabel('遥控器电量');battery_title.setStyleSheet('color:#9cb3d0;font-size:11px;');battery_text.addWidget(battery_title)
+        battery_title=QLabel('遥控器电量');battery_title.setStyleSheet('color:#d4e6ff;font-size:11px;');battery_text.addWidget(battery_title)
         self.battery_label=QLabel('读取中');self.battery_label.setStyleSheet('color:#ffffff;font-size:16px;font-weight:700;');battery_text.addWidget(self.battery_label)
         self.service_button=QPushButton(' 启动服务');self.service_button.setMinimumWidth(155);self.service_button.setObjectName('primary');self.service_button.setIcon(make_icon('play','#ffffff',16));self.service_button.setIconSize(QSize(16,16));self.service_button.clicked.connect(self.toggle_service);hero_actions.addWidget(self.service_button)
         inject_title=QLabel('注入方法');inject_title.setObjectName('section');connect_box.addWidget(inject_title)
@@ -555,10 +518,20 @@ class Window(QMainWindow):
         self.hid_hint=QLabel('当前用 SendInput，不装也能正常按键。');self.hid_hint.setObjectName('muted');self.hid_hint.setWordWrap(True);hid_col.addWidget(self.hid_hint)
         self.hid_button=QPushButton('一键安装');self.hid_button.setObjectName('primary');hid_outer.addWidget(self.hid_button,0,Qt.AlignVCenter)
         self.vb_card=QFrame();self.vb_card.setObjectName('surface');vb_outer=QHBoxLayout(self.vb_card);vb_outer.setContentsMargins(16,10,16,10);vb_col=QVBoxLayout();vb_col.setSpacing(3);vb_outer.addLayout(vb_col,1);drivers.addWidget(self.vb_card,1)
-        vb_head=QLabel('VB-CABLE 语音驱动');vb_head.setObjectName('cardTitle');vb_col.addWidget(vb_head)
+        vb_head=QLabel('语音驱动 · 可选');vb_head.setObjectName('cardTitle');vb_col.addWidget(vb_head)
+        self.driver_choice=QComboBox()
+        self.driver_choice.addItems(['VB-CABLE','VAC Lite（仅限家庭非营利用途）'])
+        self.driver_choice.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+        self.driver_choice.setMinimumWidth(155)
+        self.driver_choice.setToolTip('选择要安装的驱动。安装后在语音页选择输出线路。')
+        self.driver_choice.setCurrentIndex(int('virtual audio cable' in (self.config.get('extensions',{}).get('audio_output') or {}).get('name','').casefold()))
+        vb_col.addWidget(self.driver_choice)
+        self.audio_drivers={}
+        self.driver_choice.currentIndexChanged.connect(self.show_audio_driver)
         self.vb_status=QLabel('检查中…');self.vb_status.setObjectName('driverStatus');vb_col.addWidget(self.vb_status)
         self.vb_button=QPushButton('一键安装');self.vb_button.setObjectName('primary');vb_outer.addWidget(self.vb_button,0,Qt.AlignVCenter)
         self.hid_button.clicked.connect(self.toggle_winuhid)
+        self.vb_button.setEnabled(False)
         self.vb_button.clicked.connect(self.toggle_vb_cable)
         self.hid_installed=None; self.vb_installed=None
         log_title=QLabel('服务日志');log_title.setObjectName('section');connect_box.addWidget(log_title)
@@ -566,7 +539,7 @@ class Window(QMainWindow):
         log_head=QHBoxLayout();log_col.addLayout(log_head)
         log_head.addWidget(QLabel('按键设置与执行 · 本次运行'));log_head.addStretch()
         log_refresh=QPushButton('清空');log_refresh.clicked.connect(lambda: self.log_view.clear());log_head.addWidget(log_refresh)
-        self.log_view=QTextEdit();self.log_view.setReadOnly(True);self.log_view.setMinimumHeight(150);self.log_view.setPlaceholderText('按键设置和执行记录将显示在这里');self.log_view.document().setMaximumBlockCount(200);log_col.addWidget(self.log_view)
+        self.log_view=QTextEdit();self.log_view.setReadOnly(True);self.log_view.setMinimumHeight(60);self.log_view.setPlaceholderText('按键设置和执行记录将显示在这里');self.log_view.document().setMaximumBlockCount(200);log_col.addWidget(self.log_view)
         footer=QHBoxLayout();connect_box.addLayout(footer)
         bluetooth=QPushButton('打开 Windows 蓝牙设置');bluetooth.clicked.connect(lambda:__import__('os').startfile('ms-settings:bluetooth'));footer.addWidget(bluetooth)
         export=QPushButton(' 导出配置');export.setIcon(make_icon('export','#4A8C96',15));export.setIconSize(QSize(15,15));export.clicked.connect(self.export_config);footer.addWidget(export);footer.addStretch()
@@ -579,15 +552,18 @@ class Window(QMainWindow):
         header=QHBoxLayout();outer.addLayout(header)
         title=QLabel('按键映射');title.setObjectName('heading');header.addWidget(title)
         subtitle=QLabel('测试模式：按遥控器按键会高亮，不执行已设置动作');subtitle.setObjectName('muted');header.addWidget(subtitle);header.addStretch()
+        self.key_switch=QPushButton('开启 VibeMote 按键接收')
+        header.addWidget(self.key_switch)
+        header.addSpacing(40)
         self.profile=QComboBox();self.profile.addItems(self.config['profiles']);self.profile.hide()
         self.status=QLabel('● 待连接');self.status.setObjectName('statusChip');self.status.hide()
         self.key='ok'; self.gesture='single'; self.row_buttons={}; self.editor=None
         row=QHBoxLayout();row.setSpacing(12);outer.addLayout(row,1)
-        left=QVBoxLayout();right=QVBoxLayout();row.addLayout(left,5)
+        left=QVBoxLayout();right=QVBoxLayout();left.setSpacing(6);right.setSpacing(6);row.addLayout(left,5)
         self.remote=RemoteView();row.addWidget(self.remote,0,Qt.AlignCenter);row.addLayout(right,6)
         self.remote.selected.connect(lambda k:self.open_editor(k,'single'))
         def add_row(parent,key):
-            card=QFrame();card.setObjectName('mapping');layout=QHBoxLayout(card);layout.setContentsMargins(8,5,8,5);layout.setSpacing(5)
+            card=QFrame();card.setObjectName('mapping');layout=QHBoxLayout(card);layout.setContentsMargins(8,4,8,4);layout.setSpacing(5)
             labels={'up':'↑','down':'↓','left':'‹','right':'›','ok':'OK','back':'←',
                     'volume_up':'+','volume_down':'−','youtube':'YouTube','netflix':'NETFLIX'}
             icons={'home':'remote_home','voice':'remote_voice','mute':'remote_mute',
@@ -654,6 +630,8 @@ class Window(QMainWindow):
         if hasattr(self,'_drag_offset'):del self._drag_offset
         super().mouseReleaseEvent(event)
     def cleanup(self):
+        self._voice_buffer_timer.stop()
+        self._voice_timer.stop()
         self._release_hold(self._voice_hold); self._voice_hold=None
         if self.recording and self.recording!='waiting': self.recording.stop()
         self.cancel_play.set(); self.receiver.stop()
@@ -695,6 +673,7 @@ class Window(QMainWindow):
         self.log.append('已最小化到托盘，按 F8 开始录制，再按 F8 结束')
     def setup_statusbar(self):
         bar=QStatusBar();self.setStatusBar(bar)
+        bar.setContentsMargins(10,2,6,2)
         def add(text,tip):
             row=QWidget();layout=QHBoxLayout(row);layout.setContentsMargins(0,0,0,0);layout.setSpacing(5)
             dot=QLabel();dot.setFixedSize(14,14)
@@ -703,6 +682,7 @@ class Window(QMainWindow):
             return dot,label
         self.sb_voice_icon,self.sb_voice_text=add('语音：未启动','VibeMote 语音状态')
         self.sb_endpoint_icon,self.sb_endpoint_text=add('端点：自动选择','当前语音写入端点')
+        divider=QFrame();divider.setFrameShape(QFrame.VLine);bar.addWidget(divider)
         self.contact_marquee=ContactMarquee();bar.addWidget(self.contact_marquee,1)
         sep=QFrame();sep.setFrameShape(QFrame.VLine);bar.addPermanentWidget(sep)
         mark=QLabel(' Daly - 让遥控器不止 Vibe Coding ');mark.setObjectName('brand');bar.addPermanentWidget(mark)
@@ -751,11 +731,11 @@ class Window(QMainWindow):
         missing=bool(voice_running and self.vibe.voice.misses)
         voice_text='麦克风：'+('已连接，可到语音页录音测试' if voice else ('暂不可用，未读到语音服务' if missing else ('正在连接，可按一下遥控器唤醒' if voice_running or starting else '未连接')))
         self.voice_status.setText(voice_text)
-        self.voice_status.setStyleSheet('color:#69c59a;font-weight:700;' if voice else 'color:#e2bd75;')
+        self.voice_status.setStyleSheet('color:#a1ffda;font-weight:700;' if voice else 'color:#ffdfa1;')
         hint=('按键可独立使用。语音正在自动重试；持续失败可停止后重新启动服务。' if missing else '')
         self.retry_status.setText(hint)
         self.retry_status.setVisible(bool(hint))
-        active=voice_running or starting or vibe_keys or self.receiver.running or state['state'] in ('retrying','connecting','stopping')
+        active=voice_running or starting or vibe_keys or receiver_alive
         label=' 停止服务' if active else ' 启动服务'
         if self.service_button.text()!=label:
             self.service_button.setText(label)
@@ -765,10 +745,12 @@ class Window(QMainWindow):
         # 底部状态栏：按键 / 语音 / 端点 / 档案，一眼能看到链路状态。
         key_state='on' if keys_ready else ('wait' if vibe_keys or state['state'] in ('retrying','connecting') else ('fail' if state['state']=='failed' else 'off'))
         voice_state='on' if voice else ('wait' if voice_running or starting else 'off')
-        self._set_status(self.sb_voice_icon,self.sb_voice_text,voice_text,voice_state)
+        self._set_status(self.sb_voice_icon,self.sb_voice_text,'麦克风已连接' if voice else ('麦克风连接中' if voice_state=='wait' else '麦克风未连接'),voice_state)
+        self.sb_voice_text.setToolTip(voice_text)
         choice=self.config.get('extensions',{}).get('audio_output')
         endpoint_name=choice.get('name','自动选择') if isinstance(choice,dict) else '自动选择 VB-CABLE'
-        self._set_status(self.sb_endpoint_icon,self.sb_endpoint_text,'端点：'+endpoint_name[:20],'on')
+        endpoint=self.sb_endpoint_text.fontMetrics().elidedText(endpoint_name,Qt.ElideRight,260)
+        self._set_status(self.sb_endpoint_icon,self.sb_endpoint_text,'写入端：'+endpoint,'on')
         self.sb_endpoint_text.setToolTip('当前语音写入端点：'+endpoint_name)
         self._poll_tick=getattr(self,'_poll_tick',0)+1
     def native_status(self,text):
@@ -778,7 +760,8 @@ class Window(QMainWindow):
         self.bridge.key_pressed.emit(key)
         if key=='voice': self.bridge.voice_pressed.emit()
     def _remote_key_release(self,key):
-        if key=='voice': self.bridge.voice_released.emit()
+        if key=='voice_cancel': self.bridge.voice_cancelled.emit()
+        elif key=='voice': self.bridge.voice_released.emit()
     def inject_mode(self):
         return normalize_inject_mode(self.config.get('extensions',{}).get('inject_mode'))
     def _inject_hold(self,value):
@@ -806,10 +789,23 @@ class Window(QMainWindow):
                 for key in reversed(keys): controller.release(key)
         except Exception as e:
             self.log.append('释放输入法语音键失败：'+str(e))
+    def _gesture_configured(self, key, gesture):
+        _, aid = resolve(self.config, self.process, key, gesture)
+        return self.config['actions'].get(aid, {}).get('type', 'none') != 'none'
+
     def in_key_test(self):
-        active=QApplication.activeWindow()
-        return bool(self.isVisible() and self.tabs.currentIndex()==1 and
-                    (active is self or (active is not None and self.isAncestorOf(active))))
+        if not self.isVisible() or self.isMinimized() or self.tabs.currentIndex()!=1:
+            return False
+        if sys.platform == 'win32':
+            user = ctypes.windll.user32
+            user.GetForegroundWindow.restype = ctypes.c_void_p
+            hwnd = user.GetForegroundWindow()
+            if not hwnd:
+                return True
+            target = QWidget.find(hwnd)
+            return target is self or (target is not None and self.isAncestorOf(target))
+        return self.isActiveWindow()
+
     def voice_key_down(self):
         """遥控器麦克风键默认走输入法语音：按下时按住输入法语音键。"""
         if self.isVisible() and self.isActiveWindow() and self.tabs.currentIndex()==2:
@@ -824,12 +820,27 @@ class Window(QMainWindow):
         _,aid=resolve(self.config,self.process,'voice','long')
         if self.config['actions'].get(aid,{}).get('type')!='remote_voice':
             self.execute(aid);return
+        if self.config.get('extensions',{}).get('low_bandwidth'):
+            self._voice_buffer_timer.start(25000)
+            return
+        self._start_ime_voice()
+    def _send_buffered_voice(self):
+        sink=getattr(getattr(self.vibe,'voice',None),'sink',None)
+        if self._voice_pressed and sink and sink.alive and sink.buf:
+            self._start_ime_voice()
+    def _start_ime_voice(self):
         value=self.config.get('extensions',{}).get('ime_voice_hotkey') or DEFAULT_IME_VOICE_HOTKEY
         self._voice_hold=self._inject_hold(value)
-        if self._voice_hold: self.log.append('遥控器麦克风：已按住输入法语音键 '+value)
+        if self._voice_hold:
+            sink=getattr(getattr(self.vibe,'voice',None),'sink',None)
+            if sink: sink.begin_output()
+            self.log.append('遥控器麦克风：已按住输入法语音键 '+value)
     def voice_key_up(self, cancel=False):
+        if self._voice_buffer_timer.isActive():
+            self._voice_buffer_timer.stop()
+            if not cancel:self._send_buffered_voice()
         if self.voice_test.recording:
-            size=self.voice_test.end();self.voice_test_status.setText('录音完成，可以回放' if size else '没有收到声音，请检查语音连接和声卡');self.voice_play.setEnabled(bool(size))
+            size=self.voice_test.end();self.voice_test_status.setText('录到 %.1f 秒 · 实际采样率 %g kHz' % (size/192000, self.vibe.voice._sample_rate/1000) if size and self.vibe and self.vibe.voice else '没有收到声音，请检查语音连接和声卡');self.voice_play.setEnabled(bool(size))
         self._voice_timer.stop()
         if self._voice_pressed and not self._voice_long and not cancel:
             _,aid=resolve(self.config,self.process,'voice','single');self.execute(aid)
@@ -838,7 +849,8 @@ class Window(QMainWindow):
         if cancel:
             self._voice_release_timer.stop();self._finish_voice_release()
         else:
-            self._voice_release_timer.start()
+            sink=getattr(getattr(self.vibe,'voice',None),'sink',None)
+            self._voice_release_timer.start(300 + (sink.remaining_ms() if sink else 0))
     def _finish_voice_release(self):
         if not self._voice_hold: return
         self._release_hold(self._voice_hold); self._voice_hold=None
@@ -846,7 +858,7 @@ class Window(QMainWindow):
     def page_changed(self,index):
         for n,b in enumerate(self.nav_buttons):
             b.setChecked(n==index)
-            b.setIcon(make_icon(NAV_ICONS[n],'#4e79ad' if n==index else '#9ba49d',22))
+            b.setIcon(make_icon(NAV_ICONS[n],'#0065db' if n==index else '#536681',22))
         # 切到语音页时重新读一次真实端点，不需要用户手动点刷新。
         if index==2: QTimer.singleShot(0,lambda:getattr(self,'_load_endpoints',lambda:None)())
         if index!=2 and self.voice_test.recording:self.voice_key_up(cancel=True)
@@ -859,7 +871,7 @@ class Window(QMainWindow):
         self.remote.current=key;self.remote.update()
         # 只高亮这只键当前映射的动作按钮，不闪右侧的单击/双击/长按三列。
         button=self.row_buttons.get((key,'single'))
-        if button:button.setStyleSheet('background:#4e79ad;border:1px solid #4e79ad;color:#ffffff;font-weight:700;')
+        if button:button.setStyleSheet('background:#096ade;border:1px solid #096ade;color:#ffffff;font-weight:700;')
         self._flash_generation=getattr(self,'_flash_generation',0)+1; generation=self._flash_generation
         def restore():
             if generation!=self._flash_generation:return
@@ -896,11 +908,33 @@ class Window(QMainWindow):
     def connection_status(self,text):
         if text.startswith('WINUHID|'):
             installed,detail=text.split('|',1)[1].split('::',1); self._set_driver(self.winuhid_status,self.hid_button,installed=='1',detail,self.toggle_winuhid);return
-        if text.startswith('VB|'):
-            installed,detail=text.split('|',1)[1].split('::',1); self._set_driver(self.vb_status,self.vb_button,installed=='1',detail,self.toggle_vb_cable)
-            if installed=='1': QTimer.singleShot(300,lambda:getattr(self,'_load_endpoints',lambda:None)())
+        if text.startswith('AUDIO|'):
+            _,index,result=text.split('|',2)
+            self.audio_drivers[int(index)]={'True':True,'False':False}.get(result)
+            self.show_audio_driver()
+            return
+        if text.startswith('DRIVER|'):
+            self.vb_status.setText(text.split('|',1)[1])
+            return
+        if text.startswith('DONE|'):
+            self.driver_choice.setEnabled(True)
+            self.show_audio_driver()
+            QMessageBox.information(self,'语音驱动',text.split('|',1)[1])
+            self.refresh_drivers()
             return
         self.log.append(text)
+    def show_audio_driver(self):
+        if not self.driver_choice.isEnabled():return
+        index=self.driver_choice.currentIndex()
+        installed=self.audio_drivers.get(index)
+        self.vb_installed=installed
+        self.vb_button.setEnabled(installed is not None and not (index and installed))
+        self.vb_status.setText(('检查中…' if index not in self.audio_drivers else '检测失败') if installed is None else ('已安装' if installed else '未检测到完整声卡'))
+        self.vb_button.setText(('已安装' if index else '卸载') if installed else '一键安装')
+        self.vb_button.setObjectName('uninstall' if installed else 'primary')
+        for widget in (self.vb_status,self.vb_button):
+            widget.setProperty('installed','true' if installed else 'false')
+            widget.style().unpolish(widget);widget.style().polish(widget)
     def _set_driver(self,label,button,installed,detail,callback):
         if button is self.hid_button: self.hid_installed=installed
         else: self.vb_installed=installed
@@ -917,14 +951,14 @@ class Window(QMainWindow):
         def run():
             try:
                 import setup_services as ss
+                for index,probe in enumerate((ss.vb_cable_state,ss.vac_state)):
+                    self.bridge.config_status.emit(f'AUDIO|{index}|{probe()}')
                 state=ss.winuhid_state()
                 installed=state['installed']
                 if installed is None: detail='状态读取失败'
                 elif installed: detail='虚拟键盘驱动就绪'
                 else: detail='内置驱动包就绪' if state['installer'] else '内置驱动包缺失'
                 self.bridge.config_status.emit('WINUHID|'+('1' if installed else '0')+'::'+detail)
-                vb=ss.vb_cable_state()
-                self.bridge.config_status.emit('VB|'+('1' if vb else '0')+'::'+('虚拟声卡就绪' if vb else '未检测到完整声卡' if vb is False else '检测失败'))
             except Exception as e:
                 self.bridge.config_status.emit('驱动检查失败：'+str(e))
         threading.Thread(target=run,daemon=True).start()
@@ -952,22 +986,25 @@ class Window(QMainWindow):
             self.bridge.config_status.emit(message);self.refresh_drivers()
         threading.Thread(target=run,daemon=True).start()
     def install_vb_cable(self):
-        if QMessageBox.question(self,'安装 VB-CABLE','将从 VB-Audio 官网下载安装包并验证签名，随后打开安装程序，按提示完成安装并重启。继续吗？')!=QMessageBox.Yes:return
-        def run():
-            try:
-                import setup_services as ss
-                message=ss.vb_cable_install(self.bridge.config_status.emit)
-            except Exception as e: message='VB-CABLE 安装未完成：'+str(e)
-            self.bridge.config_status.emit(message);self.refresh_drivers()
-        threading.Thread(target=run,daemon=True).start()
+        vac=bool(self.driver_choice.currentIndex())
+        name='VAC Lite' if vac else 'VB-CABLE'
+        note='VAC Lite 仅限家庭非营利用途。' if vac else ''
+        if QMessageBox.question(self,'安装 '+name,note+'将下载并校验官方安装包，请按向导完成安装并重启。继续吗？')==QMessageBox.Yes:
+            self.run_audio_installer(vac,False)
     def uninstall_vb_cable(self):
-        if QMessageBox.question(self,'卸载 VB-CABLE','将下载并打开官方程序，需要管理员授权。请在窗口中点击 Remove Driver，完成后重启电脑。继续吗？')!=QMessageBox.Yes:return
+        if QMessageBox.question(self,'卸载 VB-CABLE','请在官方程序中点击 Remove Driver，完成后重启电脑。继续吗？')==QMessageBox.Yes:
+            self.run_audio_installer(False,True)
+    def run_audio_installer(self,vac,remove):
+        self.driver_choice.setEnabled(False)
+        self.vb_button.setEnabled(False)
         def run():
             try:
                 import setup_services as ss
-                message=ss.vb_cable_uninstall(self.bridge.config_status.emit)
-            except Exception as e: message='VB-CABLE 卸载未完成：'+str(e)
-            self.bridge.config_status.emit(message);self.refresh_drivers()
+                progress=lambda msg:self.bridge.config_status.emit('DRIVER|'+msg)
+                message=ss.vb_cable_uninstall(progress) if remove else ss.download_installer(progress,vac=vac)
+            except Exception as e:
+                message='驱动操作未完成：'+str(e)
+            self.bridge.config_status.emit('DONE|'+message)
         threading.Thread(target=run,daemon=True).start()
     def export_config(self):
         path,_=QFileDialog.getSaveFileName(self,'导出配置','daly-deck-config.json','JSON 文件 (*.json)')
@@ -1009,7 +1046,9 @@ class Window(QMainWindow):
             self.bridge.pairing_status.emit(message)
         threading.Thread(target=run,daemon=True).start()
     def toggle_service(self):
-        active=bool(self.vibe and self.vibe.tap and self.vibe.tap.is_alive()) or self.receiver.running or self.receiver.runtime.read()['state'] in ('retrying','connecting','stopping')
+        active=bool(getattr(self,"_voice_starting",False) or (self.vibe and self.vibe.voice and self.vibe.voice.is_alive())
+                    or (self.vibe and self.vibe.tap and self.vibe.tap.is_alive())
+                    or (self.receiver.thread and self.receiver.thread.is_alive()))
         if active:self.disconnect_remote()
         else:self.connect_remote()
     def connect_remote(self):
@@ -1030,7 +1069,7 @@ class Window(QMainWindow):
         """启动服务后自动检查语音是否已启动，没有就拉起。语音失败不影响按键。"""
         if getattr(self,'_voice_starting',False):return
         from vibe_backend import Vibe
-        if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release)
+        if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release,configured=self._gesture_configured)
         self._voice_starting=True
         target=self.vibe
         def run():
@@ -1046,9 +1085,10 @@ class Window(QMainWindow):
                     self.bridge.native_status.emit('VibeMote 语音未启动：未找到已配对的 Chromecast Remote');return
                 if self.vibe is not target or target is None:return
                 address=matches[0][1]
-                if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release)
+                if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release,configured=self._gesture_configured)
                 self.vibe.test_audio_callback=self.voice_test.feed
-                self.vibe.start_voice(address,self.config.get('extensions',{}).get('audio_output'))
+                ext=self.config.get('extensions',{})
+                self.vibe.start_voice(address,ext.get('audio_output'),ext.get('low_bandwidth',False),ext.get('voice_transport','bleak'))
                 self.bridge.native_status.emit('VibeMote 语音启动中（遥控器 '+address+'）')
             except Exception as e:
                 self.bridge.native_status.emit('VibeMote 语音启动失败：'+str(e)+'（按键接收不受影响）')
@@ -1073,6 +1113,9 @@ class Window(QMainWindow):
             self.ensure_voice()
         threading.Thread(target=run,daemon=True).start()
     def disconnect_remote(self):
+        self._switch_generation=getattr(self,"_switch_generation",0)+1
+        self._vibe_switch.setEnabled(True)
+        self.key_switch.setEnabled(True)
         self.voice_key_up(cancel=True)
         self.receiver.stop()
         self._voice_starting=False
@@ -1080,7 +1123,7 @@ class Window(QMainWindow):
         self.native_text='正在停止按键服务'
     def setup_voice(self):
         d=QWidget(); self.voice_page=d
-        scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(d);self.tabs.addTab(scroll,'语音')
+        scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(d);d.setAutoFillBackground(False);scroll.viewport().setAutoFillBackground(False);self.tabs.addTab(scroll,'语音')
         box=QVBoxLayout(d);box.setContentsMargins(32,28,32,28);box.setSpacing(16)
         brand=QLabel('Yaokong-Wanxiang');brand.setObjectName('brand');box.addWidget(brand)
         heading=QLabel('语音   音频通路与语音键');heading.setObjectName('heading');box.addWidget(heading)
@@ -1089,26 +1132,74 @@ class Window(QMainWindow):
         audio_heading=QLabel('第一步 · 设置语音通道');audio_heading.setObjectName('cardTitle');audio.addWidget(audio_heading)
         remote_card=QFrame();remote_card.setObjectName('surface');remote_box=QVBoxLayout(remote_card);remote_box.setContentsMargins(18,18,18,18);remote_box.setSpacing(10);columns.addWidget(remote_card,1)
         remote_heading=QLabel('遥控器语音');remote_heading.setObjectName('cardTitle');remote_box.addWidget(remote_heading)
+        transport_row=QHBoxLayout()
+        transport_row.addWidget(QLabel('蓝牙语音接收'))
+        transport=QComboBox()
+        transport.addItem('Bleak（实验）','bleak')
+        transport.addItem('WinRT（原模式）','winrt')
+        transport.setCurrentIndex(1 if self.config.get('extensions',{}).get('voice_transport')=='winrt' else 0)
+        transport_row.addWidget(transport,1)
+        audio.addLayout(transport_row)
+        def change_transport(index):
+            ext=self.config.setdefault('extensions',{})
+            previous=ext.get('voice_transport','bleak')
+            ext['voice_transport']=transport.itemData(index)
+            try:
+                save(self.path,self.config)
+            except Exception as error:
+                ext['voice_transport']=previous
+                transport.blockSignals(True);transport.setCurrentIndex(transport.findData(previous));transport.blockSignals(False)
+                audio_feedback.setText('保存失败：'+str(error));return
+            if self.vibe and self.vibe.voice and self.vibe.voice.is_alive():
+                self.restart_voice()
+        transport.currentIndexChanged.connect(change_transport)
         endpoint_row=QHBoxLayout();audio.addLayout(endpoint_row)
-        endpoint_text=QVBoxLayout();endpoint_row.addLayout(endpoint_text,1)
-        endpoint_title=QLabel('软件写入端');endpoint_title.setObjectName('cardTitle');endpoint_text.addWidget(endpoint_title)
-        endpoint_hint=QLabel('推荐保持自动选择');endpoint_hint.setStyleSheet('font-size:13px;color:#64748b;');endpoint_text.addWidget(endpoint_hint)
-        endpoint=QComboBox();endpoint.setMinimumWidth(260);endpoint_row.addWidget(endpoint)
-        audio_note=QLabel('1. 在「连接」页安装 VB-CABLE。\n2. 上方保持「自动选择」。\n3. 在输入法设置中，将麦克风设为 CABLE Output。\n4. 在右侧录入输入法的语音快捷键。')
-        audio_note.setWordWrap(True);audio_note.setStyleSheet('font-size:14px; color:#34445d; line-height:1.5;');audio.addWidget(audio_note)
+        endpoint_title=QLabel('语音写入端');endpoint_title.setObjectName('cardTitle')
+        endpoint_row.addWidget(endpoint_title,1)
+        refresh_audio=QPushButton('刷新设备');endpoint_row.addWidget(refresh_audio)
+        endpoint=QComboBox()
+        endpoint.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+        endpoint.addItem('自动选择 VB-CABLE',None)
+        audio.addWidget(endpoint)
+        output_name=QLabel('正在检测写入端…')
+        output_name.setWordWrap(True)
+        output_name.setTextFormat(Qt.PlainText)
+        output_name.setStyleSheet('color:#155799;font-size:14px;font-weight:600;')
+        audio.addWidget(output_name)
+        narrow=QCheckBox('低带宽模式（尝试 8 kHz，松手后连续输入）')
+        narrow.setToolTip('长按说话，松手后请保持输入框焦点，等语音输入结束。超过约 27 秒会自动开始传送。')
+        narrow.setStyleSheet('color:#203853;font-size:13px;')
+        narrow.setChecked(bool(self.config.get('extensions',{}).get('low_bandwidth')))
+        audio.addWidget(narrow)
+        def change_bandwidth(enabled):
+            ext=self.config.setdefault('extensions',{})
+            ext['low_bandwidth']=enabled
+            try:
+                save(self.path,self.config)
+            except Exception as error:
+                ext['low_bandwidth']=not enabled
+                narrow.blockSignals(True);narrow.setChecked(not enabled);narrow.blockSignals(False)
+                audio_feedback.setText('保存失败：'+str(error));return
+            if self.vibe and self.vibe.voice and self.vibe.voice.is_alive():
+                self.restart_voice()
+        narrow.toggled.connect(change_bandwidth)
+        audio_note=QLabel()
+        audio_note.setOpenExternalLinks(True)
+        audio_note.setText('VB-CABLE：保持自动选择，输入法麦克风选 CABLE Output。<br><br>VAC：安装 <a href="https://vac.muzychenko.net/en/">Virtual Audio Cable</a> 后重启应用，在上方和输入法中选择同一条线路（如 Line 1）。')
+        audio_note.setWordWrap(True);audio_note.setStyleSheet('font-size:14px; color:#34445d; ');audio.addWidget(audio_note)
         audio_feedback=QLabel('');audio_feedback.setWordWrap(True);audio_feedback.setObjectName('muted');audio.addWidget(audio_feedback)
         ep_summary=QLabel('正在读取系统音频端点…');ep_summary.setWordWrap(True);ep_summary.setStyleSheet('font-size:13px; color:#526781;');audio.addWidget(ep_summary)
         state=QLabel('语音服务随遥控器服务启动');state.setWordWrap(True);remote_box.addWidget(state)
         ime_title=QLabel('第二步 · 设置输入法快捷键');ime_title.setObjectName('section');remote_box.addWidget(ime_title)
         ime_row=QHBoxLayout();remote_box.addLayout(ime_row)
         self.ime_hotkey_label=QLabel(self.config.get('extensions',{}).get('ime_voice_hotkey') or DEFAULT_IME_VOICE_HOTKEY)
-        self.ime_hotkey_label.setStyleSheet('font-weight:700;color:#4e79ad;');ime_row.addWidget(self.ime_hotkey_label,1)
+        self.ime_hotkey_label.setStyleSheet('font-weight:700;color:#096ade;');ime_row.addWidget(self.ime_hotkey_label,1)
         ime_button=QPushButton(' 录入快捷键');ime_button.setIcon(make_icon('mic','#4A8C96',15));ime_button.setIconSize(QSize(15,15))
         ime_button.clicked.connect(self.record_ime_hotkey);ime_row.addWidget(ime_button)
         ime_note=QLabel('先在输入法设置中找到“按住说话”快捷键，点击上方按钮录入同一组合键。长按遥控器语音键约 2 秒，等输入法出现语音输入提示后再说话；说完再松开。具体选项名称以输入法为准。');ime_note.setWordWrap(True);ime_note.setObjectName('muted');remote_box.addWidget(ime_note)
         def _vibe():
             from vibe_backend import Vibe
-            if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release)
+            if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release,configured=self._gesture_configured)
             return self.vibe
         def check_cable():
             """直接把系统真实端点灌进下拉框，并标清 VB-CABLE 两端用途。"""
@@ -1116,43 +1207,47 @@ class Window(QMainWindow):
                 rows,write_idx,read_idx=_vibe().system_endpoints()
                 installed=write_idx is not None and read_idx is not None
                 saved=self.config.get('extensions',{}).get('audio_output')
-                endpoint.blockSignals(True);endpoint.clear();endpoint.addItem('自动选择（优先 CABLE Input · WASAPI）',None)
-                for r in rows:
-                    if not r.get('writable') or 'cable input' not in r['name'].casefold():continue
-                    tags=[]
-                    if r['write']:tags.append('语音写入端')
-                    if r['read']:tags.append('输入法选这个')
-                    tail=' · '+'/'.join(tags) if tags else ''
-                    label='#%d · %s · %s · %s (%dch)%s' % (
-                        r['index'],r['direction'],r['name'],r['hostapi'],r['channels'],tail)
-                    endpoint.addItem(label,r)
+                endpoint.blockSignals(True);endpoint.clear();endpoint.addItem('自动选择 VB-CABLE',None)
                 found=0
-                if isinstance(saved,dict):
-                    for i in range(1,endpoint.count()):
-                        r=endpoint.itemData(i)
-                        if isinstance(r,dict) and r.get('writable') and r['name']==saved.get('name') and r['hostapi']==saved.get('hostapi'):
-                            found=i;break
-                endpoint.setCurrentIndex(found);endpoint.blockSignals(False)
-                if isinstance(saved,dict) and found==0:
-                    # 旧设置不在精简列表时切回自动，避免界面显示自动而实际仍输出到其他设备。
-                    self.config.setdefault('extensions',{})['audio_output']=None
-                    try:
-                        save(self.path,self.config)
-                    except Exception:
-                        self.config['extensions']['audio_output']=saved
-                        raise
-                    audio_feedback.setText('之前选择的端点不在列表中，已恢复自动选择。')
-                    if self.vibe and self.vibe.voice and self.vibe.voice.is_alive():self.restart_voice()
-                if installed:
-                    ep_summary.setText('● 虚拟声卡已就绪\n输入法麦克风请选择 CABLE Output')
+                for r in rows:
+                    name=r['name']
+                    vac='virtual audio cable' in name.casefold()
+                    if not r['writable'] or not (vac or 'cable input' in name.casefold()):
+                        continue
+                    label=('VAC · '+name.split(' (')[0] if vac else 'VB-CABLE · CABLE Input')
+                    endpoint.addItem(label+' · '+r['hostapi'],r)
+                    endpoint.setItemData(endpoint.count()-1,name,Qt.ToolTipRole)
+                    if saved and all(saved[k]==r[k] for k in ('name','hostapi')):
+                        found=endpoint.count()-1
+                if saved and not found:
+                    endpoint.addItem('暂不可用 · '+saved['name'],saved)
+                    found=endpoint.count()-1
+                endpoint.setCurrentIndex(found)
+                chosen=endpoint.currentData()
+                resolved=chosen or next((r for r in rows if r['index']==write_idx),None)
+                if resolved and resolved.get('writable'):
+                    output_name.setText('写入端：'+resolved['name']+' · '+resolved['hostapi'])
                 else:
-                    ep_summary.setText('○ 未检测到虚拟声卡，请先在「连接」页安装 VB-CABLE')
+                    output_name.setText('写入端暂不可用，请在上方选择线路')
+                if chosen and not chosen.get('writable'):
+                    summary='已选线路暂不可用，请检查驱动或选择其他线路。'
+                elif chosen and 'virtual audio cable' in chosen['name'].casefold():
+                    paired=any(r['readable'] and r['name']==chosen['name'] for r in rows)
+                    summary=('输入法麦克风请选择 ' if paired else '请确认输入法能选择同名录音设备 ')+chosen['name']
+                else:
+                    summary='输入法麦克风请选择 CABLE Output' if installed else '未检测到完整的 VB-CABLE，可在「连接」页安装或选择已安装的 VAC。'
+                ep_summary.setText(summary)
             except Exception as e:
+                output_name.setText('未能读取写入端，请刷新设备')
                 ep_summary.setText('端点读取失败：'+str(e))
+            finally:
+                endpoint.blockSignals(False)
+        refresh_audio.clicked.connect(check_cable)
         self._load_endpoints=check_cable
         def save_endpoint(index):
             data=endpoint.itemData(index)
             ext=self.config.setdefault('extensions',{})
+            previous=ext.get('audio_output')
             if data is None:
                 ext['audio_output']=None
                 note='已恢复自动选择 VB-CABLE；正在重启语音…'
@@ -1162,13 +1257,18 @@ class Window(QMainWindow):
                 ext['audio_output']={'name':data['name'],'hostapi':data['hostapi']}
                 note='已选择 %s · %s；正在重启语音…' % (data['name'],data['hostapi'])
             try: save(self.path,self.config)
-            except Exception as e: audio_feedback.setText('保存失败：'+str(e));return
+            except Exception as e:
+                ext['audio_output']=previous
+                check_cable()
+                audio_feedback.setText('保存失败：'+str(e));return
+            check_cable()
             audio_feedback.setText(note);self.restart_voice()
         endpoint.currentIndexChanged.connect(save_endpoint)
         QTimer.singleShot(0,check_cable)
         test_title=QLabel('录音测试');test_title.setObjectName('section');remote_box.addWidget(test_title)
         self.voice_test_status=QLabel('按住遥控器语音键说话，松开结束');self.voice_test_status.setWordWrap(True);remote_box.addWidget(self.voice_test_status)
-        self.wave=QLabel('▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁');self.wave.setStyleSheet('font-size:24px;color:#4e79ad;');self.wave.setAlignment(Qt.AlignCenter);remote_box.addWidget(self.wave)
+        self.wave=QLabel('▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁ ▁');self.wave.setStyleSheet('font-size:24px;color:#096ade;');self.wave.setAlignment(Qt.AlignCenter);remote_box.addWidget(self.wave)
+        self.wave.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
         self.voice_play=QPushButton('▶  回放录音');self.voice_play.setEnabled(False);remote_box.addWidget(self.voice_play)
         def play_test():
             try:self.voice_test.play(self.bridge.playback_error.emit);self.voice_test_status.setText('正在通过系统默认扬声器回放')
@@ -1180,18 +1280,28 @@ class Window(QMainWindow):
             chars='▁▂▃▄▅▆▇█';n=min(7,int(level*8));self.wave.setText(' '.join(chars[max(0,n-abs(5-i)//2)] for i in range(12)))
         wave_timer.timeout.connect(update_wave);wave_timer.start();self._wave_timer=wave_timer
         keybutton=QPushButton('开启 VibeMote 按键接收');remote_box.addWidget(keybutton)
+        self._vibe_switch=keybutton
+        self.key_switch.clicked.connect(keybutton.click)
         def update_key_button():
+            if not keybutton.isEnabled():return
             active=bool(self.vibe and self.vibe.tap and self.vibe.tap.is_alive())
             keybutton.setText('关闭 VibeMote 按键接收' if active else '开启 VibeMote 按键接收')
+            self.key_switch.setText(keybutton.text())
+            self.key_switch.setEnabled(True)
         def toggle_vibe_keys():
             if not keybutton.isEnabled():return
             active=bool(self.vibe and self.vibe.tap and self.vibe.tap.is_alive())
+            generation=getattr(self,'_switch_generation',0)
             keybutton.setEnabled(False)
+            self.key_switch.setEnabled(False)
+            self.key_switch.setText('切换中…')
+            self.log.setPlainText('正在切换按键接收方式…')
             if active:
                 tap=self.vibe.tap
                 self.vibe.gesture.reset();tap.stop()
                 state.setText('正在关闭 VibeMote 按键接收…')
                 def finish_stop():
+                    if generation!=getattr(self,"_switch_generation",0):return
                     if tap.is_alive():QTimer.singleShot(100,finish_stop);return
                     if self.vibe and self.vibe.tap is tap:self.vibe.tap=None
                     self.receiver.start();state.setText('已切换到普通按键接收')
@@ -1201,14 +1311,19 @@ class Window(QMainWindow):
                 self.receiver.stop()
                 state.setText('正在停止普通按键接收…')
                 def finish_start():
+                    if generation!=getattr(self,"_switch_generation",0):return
                     if self.receiver.thread and self.receiver.thread.is_alive():QTimer.singleShot(100,finish_start);return
+                    if self.receiver.client is not None:
+                        self.log.setPlainText('普通接收尚未退出，请完全退出应用后重试')
+                        keybutton.setEnabled(True);update_key_button();return
                     try:
                         from vibe_backend import Vibe
-                        if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release)
-                        self.vibe.start_keys();self.ensure_voice()
+                        if not self.vibe:self.vibe=Vibe(self.bridge.event.emit,self.bridge.native_status.emit,self._remote_key_press,self._remote_key_release,configured=self._gesture_configured)
+                        self.vibe.start_keys()
+                        self.log.setPlainText('正在启动 VibeMote，请等待授权完成后按方向键测试')
                         state.setText('VibeMote 按键接收启动中')
                     except Exception as e:
-                        state.setText('启动失败：'+str(e));self.receiver.start()
+                        state.setText('启动失败：'+str(e));self.log.setPlainText(state.text());self.receiver.start()
                     keybutton.setEnabled(True);update_key_button()
                 finish_start()
         keybutton.clicked.connect(toggle_vibe_keys)
@@ -1404,6 +1519,9 @@ class Window(QMainWindow):
         if self.in_key_test():
             self.log.append('测试按键：'+LABELS[KEYS.index(key)] if key in KEYS else '测试按键：'+key);return
         self.log.append(f'收到：{key} / {g}')
+        current=foreground()
+        if current and current.casefold() not in ('python.exe','pythonw.exe'):
+            self.process=current
         _,action=resolve(self.config,self.process,key,g)
         key_label=LABELS[KEYS.index(key)] if key in KEYS else key
         self.activity_log('按键：%s · %s → %s' % (key_label, GESTURE_LABELS.get(g, g), display_label(self.config, action)))
