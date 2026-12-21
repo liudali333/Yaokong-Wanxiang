@@ -2,6 +2,10 @@
 
 # Yaokong-Wanxiang · 遥控万象
 
+[![declauded](https://raw.githubusercontent.com/delip/declauded/main/declauded.svg)](https://github.com/delip/declauded) [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+
+Declauded 标识仅表达维护者的立场，不改变 GPL-3.0 授予的使用、修改和分发权利。
+
 **一按，连接你的完整工作流。**
 
 ## 一键安装与使用
